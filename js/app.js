@@ -1,0 +1,931 @@
+// =====================================================
+// KETICK4MICRO - App Controller
+// Sistem activation key lama DIBUANG. Pelan kini dari PlanManager.
+// =====================================================
+import { BasicPlan } from '../plans/basic.js';
+import { ProPlan } from '../plans/pro.js';
+import { Premium } from '../plans/premium.js';
+import { LegendPlan } from '../plans/legend.js';
+import { initDevTools, isDevAllowed } from './dev-tools.js';
+
+import { InventoryModule } from '../modules/inventory.js';
+import { POSModule } from '../modules/pos.js';
+import { BillingModule } from '../modules/billing.js';
+import { SettingsModule } from '../modules/settings.js';
+import { DashboardModule } from '../modules/dashboard.js';
+import { SyncModule } from '../modules/sync.js';
+import { HistoryModule } from '../modules/history.js';
+import { CRMModule } from '../modules/crm.js';
+import { KuponModule } from '../modules/kupon.js';
+import { Buku555Module } from '../modules/buku555.js';
+import { WABlastModule } from '../modules/wablast.js';
+import { PrinterModule } from '../modules/printer.js';
+import { LHDNModule, EXPENSE_CATEGORIES } from '../modules/lhdn.js';
+import { PlanManager } from '../modules/plan-manager.js';
+import { escapeHTML, money, toNum, round2, formatDateTime, safeImg, PLACEHOLDER_IMG } from '../modules/utils.js';
+
+const PLANS = { BASIC: BasicPlan, PRO: ProPlan, PREMIUM: Premium, LEGEND: LegendPlan };
+let currentPlanConfig = BasicPlan;
+const $ = (id) => document.getElementById(id);
+
+// ---------------- PWA ----------------
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    updateInstallButton();
+});
+
+window.installApp = async function () {
+    if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === 'accepted') KetickModal.toast('Terima kasih memasang KETICK!');
+        deferredPrompt = null;
+        updateInstallButton();
+    } else {
+        KetickModal.alert("iPhone: tekan butang 'Share' di Safari, kemudian pilih 'Add to Home Screen'.");
+    }
+};
+
+function isStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+function updateInstallButton() {
+    $('pwa-install-btn')?.classList.toggle('hidden', isStandalone());
+}
+
+function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+        reg.addEventListener('updatefound', () => {
+            const sw = reg.installing;
+            sw?.addEventListener('statechange', () => {
+                if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+                    KetickModal.toast('Versi baru tersedia. Buka semula app.');
+                }
+            });
+        });
+    }).catch((e) => console.warn('[SW] Gagal daftar:', e));
+}
+
+// ---------------- AUDIO ----------------
+const AudioEngine = {
+    ctx: null,
+    init() {
+        if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+        }
+        if (this.ctx?.state === 'suspended') this.ctx.resume();
+    },
+    tone(type, freqs, vol, dur) {
+        try {
+            this.init();
+            if (!this.ctx) return;
+            const t = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.connect(gain); gain.connect(this.ctx.destination);
+            osc.type = type;
+            freqs.forEach((f, i) => osc.frequency.setValueAtTime(f, t + i * 0.1));
+            gain.gain.setValueAtTime(vol, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+            osc.start(); osc.stop(t + dur);
+        } catch (e) { /* senyap */ }
+    },
+    playBeep() { this.tone('sine', [800], 0.05, 0.1); },
+    playError() { this.tone('square', [220], 0.05, 0.2); },
+    playSuccess() { this.tone('triangle', [600, 900], 0.1, 0.3); }
+};
+
+// ---------------- MODAL & TOAST ----------------
+window.KetickModal = {
+    _queue: Promise.resolve(),
+    // Beratur supaya 2 modal serentak tak saling tindih
+    show(type, message, defaultValue = '') {
+        const run = () => new Promise((resolve) => {
+            const modal = $('custom-modal');
+            const titleEl = $('custom-modal-title');
+            const inputEl = $('custom-modal-input');
+            const btnCancel = $('custom-modal-cancel');
+            const btnOk = $('custom-modal-ok');
+
+            $('custom-modal-msg').innerText = message;
+            titleEl.innerText = { alert: 'Makluman', confirm: 'Pengesahan', prompt: 'Sila Isi' }[type];
+            inputEl.classList.toggle('hidden', type !== 'prompt');
+            btnCancel.classList.toggle('hidden', type === 'alert');
+            inputEl.value = type === 'prompt' ? (defaultValue ?? '') : '';
+            modal.classList.remove('hidden');
+            setTimeout(() => (type === 'prompt' ? inputEl.focus() : btnOk.focus()), 50);
+
+            const done = (ok) => {
+                modal.classList.add('hidden');
+                document.removeEventListener('keydown', onKey);
+                if (type === 'prompt') resolve(ok ? inputEl.value : null);
+                else resolve(ok);
+            };
+            const onKey = (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); done(true); }
+                if (e.key === 'Escape' && type !== 'alert') done(false);
+            };
+            document.addEventListener('keydown', onKey);
+            btnOk.onclick = () => done(true);
+            btnCancel.onclick = () => done(false);
+        });
+        const p = this._queue.then(run);
+        this._queue = p.catch(() => {});
+        return p;
+    },
+    alert(msg) { return this.show('alert', msg); },
+    confirm(msg) { return this.show('confirm', msg); },
+    prompt(msg, def) { return this.show('prompt', msg, def); },
+
+    toast(msg, type = 'success') {
+        const container = $('toast-container');
+        if (!container) return;
+        const el = document.createElement('div');
+        const bg = type === 'success' ? 'bg-lime text-black border-lime' : 'bg-orange text-white border-orange';
+        el.className = `${bg} border border-opacity-50 px-4 py-3 rounded-xl text-[10px] font-bold font-mono shadow-2xl transition-all duration-300 transform translate-y-10 opacity-0 flex items-center justify-center text-center uppercase tracking-widest`;
+        el.setAttribute('role', 'status');
+        el.innerText = msg;
+        container.appendChild(el);
+        while (container.children.length > 3) container.firstChild.remove();
+        setTimeout(() => el.classList.remove('translate-y-10', 'opacity-0'), 10);
+        setTimeout(() => {
+            el.classList.add('translate-y-10', 'opacity-0');
+            setTimeout(() => el.remove(), 300);
+        }, 2200);
+    }
+};
+window.alert = (message) => KetickModal.alert(message);
+
+// ---------------- GAMBAR ----------------
+function compressImage(file, maxWidth = 400, quality = 0.6) {
+    return new Promise((resolve, reject) => {
+        if (!file.type.startsWith('image/')) return reject(new Error('Bukan fail gambar.'));
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Gagal membaca gambar.'));
+        reader.onload = (event) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Format gambar tidak disokong.'));
+            img.onload = () => {
+                const scale = Math.min(1, maxWidth / img.width); // jangan besarkan gambar kecil
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff'; // PNG lutsinar -> latar putih (bukan hitam)
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = event.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+// ---------------- PELAN ----------------
+function applyPlan() {
+    const status = PlanManager.getStatus();
+    currentPlanConfig = PLANS[status.plan] || BasicPlan;
+    $('auth-status').innerText = `${currentPlanConfig.planName} MODE`;
+    updateInstallButton();
+}
+
+window.addEventListener('ketick:plan-changed', () => {
+    applyPlan();
+    refreshAllUI();
+    KetickModal.toast(`Pelan: ${currentPlanConfig.planName}`);
+});
+
+function setupDevTrigger() {
+    if (!isDevAllowed()) return;
+    // Tekan logo KETICK 5 kali dalam 2 saat
+    let taps = 0, timer = null;
+    $('secret-trigger')?.addEventListener('click', () => {
+        taps++;
+        clearTimeout(timer);
+        timer = setTimeout(() => (taps = 0), 2000);
+        if (taps >= 5) { taps = 0; initDevTools(currentPlanConfig); }
+    });
+}
+
+// ---------------- INIT ----------------
+function initApp() {
+    console.log('[KETICK4MICRO] Sistem bermula.');
+    PlanManager.init();
+    applyPlan();
+    populateExpenseCategories();
+    refreshAllUI();
+    setupEventListeners();
+    setupDevTrigger();
+    registerServiceWorker();
+
+    window.addEventListener('online', () => SyncModule.updateUI('Online'));
+    window.addEventListener('offline', () => SyncModule.updateUI('Offline - data selamat di telefon'));
+
+    // Getaran + bunyi klik
+    document.body.addEventListener('click', (e) => {
+        if (e.target.closest('button:not([disabled])')) {
+            if (navigator.vibrate) navigator.vibrate(15);
+        }
+    });
+}
+
+function populateExpenseCategories() {
+    const sel = $('exp-cat');
+    if (sel) sel.innerHTML = EXPENSE_CATEGORIES.map((c) => `<option value="${c}" class="bg-darkBg">${c}</option>`).join('');
+}
+
+// ---------------- NAVIGASI ----------------
+window.switchTab = function (tabId) {
+    document.querySelectorAll('.tab-content').forEach((tab) => {
+        tab.classList.add('hidden');
+        tab.classList.remove('fade-in-up');
+    });
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+        btn.classList.remove('active-tab', 'text-white');
+        btn.classList.add('text-gray-400');
+        btn.setAttribute('aria-selected', 'false');
+    });
+    const active = $(tabId);
+    if (!active) return;
+    active.classList.remove('hidden');
+    void active.offsetWidth;
+    active.classList.add('fade-in-up');
+
+    const btn = $(tabId.replace('tab-', 'btn-'));
+    if (btn) {
+        btn.classList.add('active-tab', 'text-white');
+        btn.classList.remove('text-gray-400');
+        btn.setAttribute('aria-selected', 'true');
+    }
+    refreshAllUI();
+};
+
+const openPage = (id) => { $(id)?.classList.remove('hidden'); document.body.style.overflow = 'hidden'; };
+const closePage = (id) => { $(id)?.classList.add('hidden'); document.body.style.overflow = ''; };
+
+window.openPricingPage = () => openPage('pricing-page');
+window.closePricingPage = () => closePage('pricing-page');
+
+window.buyPlan = async function (planName) {
+    const links = {
+        PRO: 'https://toyyibpay.com/Ketick4MicroPRO',
+        PREMIUM: 'https://toyyibpay.com/Ketick4MicroPREMIUM',
+        LEGEND: 'https://toyyibpay.com/Ketick4MicroLEGEND'
+    };
+    const link = links[planName];
+    if (!link) return KetickModal.alert('Pautan bayaran tidak dijumpai.');
+    window.open(link, '_blank', 'noopener');
+    await KetickModal.alert('Selepas bayaran berjaya, hantar resit kepada admin melalui WhatsApp untuk pengaktifan pakej.');
+};
+
+window.openSettings = function () {
+    openPage('settings-page');
+    SettingsModule.loadToForm();
+    $('logo-upload-wrap')?.classList.toggle('opacity-40', !currentPlanConfig.canUploadLogo);
+};
+window.closeSettings = () => closePage('settings-page');
+
+window.saveSettings = function () {
+    const data = SettingsModule.readForm();
+    if (!data.name) return KetickModal.alert('Nama perniagaan wajib diisi.');
+    if (SettingsModule.saveBizInfo(data)) {
+        KetickModal.toast('Tetapan disimpan!');
+        window.closeSettings();
+        SyncModule.uploadData();
+    }
+};
+
+window.previewLogo = async function (input) {
+    if (!currentPlanConfig.canUploadLogo) {
+        input.value = '';
+        return KetickModal.alert(`Pakej ${currentPlanConfig.planName} tidak menyokong logo sendiri.`);
+    }
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+        $('logo-preview').src = await compressImage(file, 300, 0.7);
+    } catch (e) {
+        KetickModal.alert(e.message);
+    }
+};
+
+window.resetLogo = () => { $('logo-preview').src = PLACEHOLDER_IMG; };
+
+window.exportBackup = () => { SyncModule.exportBackup(); KetickModal.toast('Backup dimuat turun'); };
+window.importBackup = async (input) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!(await KetickModal.confirm('Pulihkan backup? Data semasa akan DIGANTI.'))) return;
+    const r = await SyncModule.importBackup(file);
+    if (r.success) { KetickModal.toast('Backup dipulihkan'); refreshAllUI(); }
+    else KetickModal.alert(r.msg);
+};
+
+// ---------------- AKAUN ----------------
+window.openAccountPage = function () {
+    const status = PlanManager.getStatus();
+    openPage('account-page');
+    $('acc-plan-name').innerText = `PAKEJ ${status.plan}`;
+    const days = $('acc-days-left');
+    if (status.expiresAt) {
+        const diff = Math.ceil((status.expiresAt - Date.now()) / 86400000);
+        days.innerText = `${Math.max(0, diff)} Hari Lagi`;
+        days.className = `text-lg font-bold font-mono ${diff > 14 ? 'text-lime' : diff > 3 ? 'text-orange' : 'text-red-500 animate-pulse'}`;
+    } else {
+        days.innerText = status.plan === 'BASIC' ? 'Percuma' : 'Aktif';
+        days.className = 'text-lg font-bold text-gray-400 font-mono';
+    }
+    const p = currentPlanConfig;
+    const yes = (v) => (v ? '✅' : '🔒');
+    $('acc-features').innerHTML = `
+        <li>Had Produk: <b>${Number.isFinite(p.maxProducts) ? p.maxProducts : 'Tanpa Had'}</b></li>
+        <li>${yes(p.enableKupon)} Kupon</li>
+        <li>${yes(p.enableCRM)} CRM</li>
+        <li>${yes(p.enableBuku555)} Buku 555</li>
+        <li>${yes(p.enableBluetoothPrint)} Cetak Bluetooth</li>
+        <li>${yes(p.enableLHDN)} LHDN</li>
+        <li>${yes(p.enableWABlast)} WA Blast</li>
+        <li>${yes(p.canUploadLogo)} Logo Sendiri</li>`;
+};
+window.closeAccountPage = () => closePage('account-page');
+
+window.contactSupport = function () {
+    const msg = encodeURIComponent(`Salam Admin Ketick. Saya pengguna Ketick4Micro (pakej ${currentPlanConfig.planName}) dan perlukan bantuan.`);
+    window.open(`https://wa.me/601123266755?text=${msg}`, '_blank', 'noopener');
+};
+
+// ---------------- RENDER ----------------
+function refreshAllUI() {
+    $('next-bill-no-display').innerText = `#${POSModule.nextBillNo}`;
+    InventoryModule.renderList('inventory-list');
+    POSModule.renderPOSSelect('pos-select-list');
+    POSModule.renderCart('cart-items', 'total-price');
+    DashboardModule.render('dashboard-container', currentPlanConfig);
+    HistoryModule.render('history-list', currentPlanConfig, $('history-search')?.value);
+    renderCRM();
+    renderBuku555();
+    renderKuponManager();
+    renderLHDNExpenses();
+    renderInventoryLimit();
+}
+window.refreshAllUI = refreshAllUI;
+
+const lockMsg = (modul) => `<div class="opacity-60 text-xs text-center py-10 text-gray-400">🔒 Pakej ${currentPlanConfig.planName} tidak menyokong ${modul}.<br><br><button onclick="openPricingPage()" class="text-fluxCyan underline">Lihat pakej</button></div>`;
+
+const emptyState = (text) => `
+    <div class="flex flex-col items-center justify-center py-10 opacity-30">
+        <svg class="w-14 h-14 text-indigo mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path>
+        </svg>
+        <p class="text-[10px] font-mono text-gray-400 uppercase tracking-widest">${text}</p>
+    </div>`;
+
+function renderInventoryLimit() {
+    const el = $('inv-limit');
+    if (!el) return;
+    const n = InventoryModule.getProducts().length;
+    const max = currentPlanConfig.maxProducts;
+    el.innerText = Number.isFinite(max) ? `${n}/${max} produk` : `${n} produk`;
+}
+
+function renderLHDNExpenses() {
+    const container = $('lhdn-expenses-list');
+    if (!container) return;
+    $('lhdn-form-wrap')?.classList.toggle('hidden', !currentPlanConfig.enableLHDN);
+    if (!currentPlanConfig.enableLHDN) return (container.innerHTML = lockMsg('Modul LHDN / Cukai'));
+
+    const expenses = LHDNModule.getExpenses();
+    if (!expenses.length) return (container.innerHTML = emptyState('Tiada Rekod Perbelanjaan'));
+
+    container.innerHTML = expenses.map((e) => `
+        <div class="bg-darkCard p-3 rounded-xl border border-darkBorder mb-2 flex justify-between items-center">
+            <div class="flex gap-3 items-center min-w-0">
+                ${e.img ? `<img src="${escapeHTML(safeImg(e.img))}" alt="" class="w-10 h-10 rounded-lg object-cover border border-darkBorder">` : `<div class="w-10 h-10 bg-[#2A2A2A] flex items-center justify-center text-[8px] opacity-50 rounded-lg">Tiada</div>`}
+                <div class="min-w-0"><div class="font-bold text-xs text-white truncate">${escapeHTML(e.desc)}</div>
+                <div class="text-[9px] opacity-60 text-gray-400 font-mono">${escapeHTML(e.category)} · ${escapeHTML(formatDateTime(e.createdAt || e.date))}</div></div>
+            </div>
+            <div class="text-right shrink-0">
+                <div class="font-bold text-sm text-orange font-mono">-RM${money(e.amount)}</div>
+                <button onclick="deleteExpense(${e.id})" class="text-[8px] text-gray-500 hover:text-orange uppercase tracking-widest">Padam</button>
+            </div>
+        </div>`).join('');
+}
+
+function renderCRM() {
+    const container = $('crm-list');
+    if (!container) return;
+    $('crm-tools')?.classList.toggle('hidden', !currentPlanConfig.enableCRM);
+    $('wablast-panel')?.classList.toggle('hidden', !currentPlanConfig.enableWABlast);
+    if (!currentPlanConfig.enableCRM) return (container.innerHTML = lockMsg('Modul CRM'));
+
+    const customers = CRMModule.getCustomers();
+    if (!customers.length) return (container.innerHTML = emptyState('Tiada Rekod Pelanggan'));
+    const jail = WABlastModule.getJail();
+
+    container.innerHTML = `<p class="text-[9px] text-gray-500 mb-2 px-1">${customers.length} pelanggan</p>` + customers.map((c) => {
+        const jailed = jail.includes(c.phone);
+        return `
+        <div class="bg-darkCard border border-darkBorder p-3 rounded-xl flex justify-between items-center mb-2 ${jailed ? 'opacity-50' : ''}">
+            <div class="min-w-0"><div class="font-bold text-xs text-white truncate">${escapeHTML(c.name)}</div><div class="text-[10px] text-primary font-mono">${escapeHTML(c.phone)}</div></div>
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="editCustomer(${c.id})" class="text-[10px] bg-[#2A2A2A] text-white px-2 py-1 rounded">Edit</button>
+                ${currentPlanConfig.enableWABlast ? `<button onclick="toggleJail('${escapeHTML(c.phone)}')" class="text-[8px] ${jailed ? 'text-lime' : 'text-orange'} uppercase tracking-widest font-bold">${jailed ? 'Aktif' : 'Stop'}</button>` : ''}
+                <button onclick="deleteCustomer(${c.id})" class="text-[8px] text-gray-500 uppercase">Padam</button>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function renderBuku555() {
+    const container = $('buku555-list');
+    if (!container) return;
+    if (!currentPlanConfig.enableBuku555) return (container.innerHTML = lockMsg('Buku 555 (Hutang)'));
+
+    const debts = Buku555Module.getDebts();
+    if (!debts.length) return (container.innerHTML = emptyState('Tiada Rekod Pemiutang'));
+
+    container.innerHTML = `
+        <div class="glass-panel p-3 rounded-xl mb-3 flex justify-between text-xs"><span class="text-gray-400">Jumlah tertunggak</span><b class="text-orange font-mono">RM ${money(Buku555Module.getTotalOutstanding())}</b></div>` +
+        debts.map((d) => `
+        <div class="bg-orange/5 p-3 rounded-xl border border-orange/20 flex justify-between items-center mb-2">
+            <div class="min-w-0"><div class="font-bold text-xs text-orange truncate">${escapeHTML(d.name)}</div>
+            <div class="text-[9px] opacity-70 text-gray-300 font-mono">Bil #${escapeHTML(d.billNo)} | ${escapeHTML(formatDateTime(d.createdAt || d.date))}</div></div>
+            <div class="text-right shrink-0">
+                <div class="font-bold text-sm text-white mb-1 font-mono">RM ${money(d.amount)}</div>
+                <div class="flex gap-1 justify-end">
+                    <button onclick="remindDebt(${d.id})" class="text-[8px] bg-[#2A2A2A] text-white px-2 py-1 rounded font-bold">WA</button>
+                    <button onclick="payBuku555(${d.id})" class="text-[8px] bg-orange text-white px-2 py-1 rounded font-bold uppercase tracking-widest">Bayar</button>
+                </div>
+            </div>
+        </div>`).join('');
+}
+
+function renderKuponManager() {
+    const container = $('kupon-manager-list');
+    if (!container) return;
+    $('kupon-form')?.classList.toggle('hidden', !currentPlanConfig.enableKupon);
+    if (!currentPlanConfig.enableKupon) return (container.innerHTML = lockMsg('Pengurusan Kupon'));
+
+    const kupons = KuponModule.getKupons();
+    if (!kupons.length) return (container.innerHTML = emptyState('Tiada Kupon Aktif'));
+
+    container.innerHTML = kupons.map((k) => `
+        <div class="bg-darkCard p-3 rounded-xl border border-darkBorder flex justify-between items-center mb-2">
+            <div><div class="font-bold text-xs text-lime uppercase">${escapeHTML(k.code)}</div>
+            <div class="text-[9px] opacity-60 text-white font-mono">${k.type === 'PERCENT' ? `${toNum(k.value)}%` : `RM${money(k.value)}`} | Min: RM${money(k.minSpend)}</div></div>
+            <div class="text-right flex flex-col items-end gap-1">
+                <div class="text-[10px] font-bold text-gray-400 font-mono">${k.qty} baki · ${k.used || 0} guna</div>
+                <div class="flex gap-2">
+                    <button onclick="editKupon(${k.id})" class="text-[8px] bg-[#2A2A2A] text-white px-2 rounded">Edit</button>
+                    <button onclick="deleteKupon(${k.id})" class="text-[8px] text-orange uppercase tracking-widest">Padam</button>
+                </div>
+            </div>
+        </div>`).join('');
+}
+
+// ---------------- INVENTORI ----------------
+window.editingProductId = null;
+window.editInventory = function (id) {
+    const p = InventoryModule.getById(id);
+    if (!p) return;
+    $('p-name').value = p.name;
+    $('p-desc').value = p.desc || '';
+    $('p-price').value = p.price;
+    $('p-qty').value = p.qty;
+    window.editingProductId = p.id;
+    $('btn-save-inv').innerText = 'KEMASKINI DATA';
+    $('btn-cancel-inv')?.classList.remove('hidden');
+    $('add-product-form').scrollIntoView({ behavior: 'smooth' });
+};
+
+window.cancelEditInventory = function () {
+    window.editingProductId = null;
+    $('add-product-form').reset();
+    $('btn-save-inv').innerText = 'SAHKAN STOK';
+    $('btn-cancel-inv')?.classList.add('hidden');
+};
+
+window.deleteInventoryProduct = async function (id) {
+    if (!(await KetickModal.confirm('Padam produk ini secara kekal?'))) return;
+    InventoryModule.deleteProduct(id);
+    // Buang juga dari troli jika ada
+    POSModule.cart = POSModule.cart.filter((l) => l.id !== id);
+    if (window.editingProductId === id) window.cancelEditInventory();
+    KetickModal.toast('Produk dipadam', 'error');
+    refreshAllUI();
+};
+
+// ---------------- KUPON ----------------
+window.editingKuponId = null;
+window.editKupon = function (id) {
+    if (!currentPlanConfig.enableKupon) return KetickModal.alert('Pakej anda tidak menyokong Kupon.');
+    const k = KuponModule.getKupons().find((x) => x.id === id);
+    if (!k) return;
+    $('kp-code').value = k.code;
+    $('kp-type').value = k.type;
+    $('kp-value').value = k.value;
+    $('kp-min').value = k.minSpend;
+    $('kp-qty').value = k.qty;
+    window.editingKuponId = k.id;
+    $('btn-save-kupon').innerText = 'KEMASKINI KUPON';
+};
+
+// BUG LAMA: onclick panggil KuponModule terus -> ReferenceError (modul ES tak global)
+window.deleteKupon = async function (id) {
+    if (!(await KetickModal.confirm('Padam kupon ini?'))) return;
+    KuponModule.deleteKupon(id);
+    if (window.editingKuponId === id) {
+        window.editingKuponId = null;
+        $('kupon-form').reset();
+        $('btn-save-kupon').innerText = 'SIMPAN KUPON';
+    }
+    KetickModal.toast('Kupon dibuang', 'error');
+    refreshAllUI();
+};
+
+window.createNewKupon = async function () {
+    if (!currentPlanConfig.enableKupon) return KetickModal.alert('Pakej anda tidak menyokong Kupon.');
+    const data = {
+        code: $('kp-code').value, type: $('kp-type').value, value: $('kp-value').value,
+        minSpend: $('kp-min').value, qty: $('kp-qty').value
+    };
+    const res = window.editingKuponId ? KuponModule.updateKupon(window.editingKuponId, data) : KuponModule.addKupon(data);
+    if (!res.success) return KetickModal.alert(res.msg);
+    KetickModal.toast(window.editingKuponId ? 'Kupon dikemaskini' : 'Kupon baru dicipta');
+    window.editingKuponId = null;
+    $('btn-save-kupon').innerText = 'SIMPAN KUPON';
+    $('kupon-form').reset();
+    refreshAllUI();
+};
+
+window.applyKupon = async function () {
+    if (!currentPlanConfig.enableKupon) return KetickModal.alert('Fungsi Kupon dikunci untuk pakej anda.');
+    if (!POSModule.cart.length) return KetickModal.alert('Troli kosong.');
+    const code = $('pos-kupon').value.trim();
+    if (!code) return KetickModal.alert('Sila taip kod kupon.');
+
+    const check = KuponModule.verifyKupon(code, POSModule.getSubtotal());
+    if (!check.valid) {
+        POSModule.appliedKupon = null;
+        refreshAllUI();
+        AudioEngine.playError();
+        return KetickModal.toast(`Gagal: ${check.msg}`, 'error');
+    }
+    POSModule.appliedKupon = check.kupon.code;
+    refreshAllUI();
+    AudioEngine.playSuccess();
+    KetickModal.toast(`Kupon sah! -RM${money(check.discount)}`);
+};
+
+// ---------------- CRM ----------------
+window.editCustomer = async function (id) {
+    if (!currentPlanConfig.enableCRM) return KetickModal.alert('Pakej anda tidak menyokong CRM.');
+    // BUG LAMA: nama dengan ' (cth "D'Cruz") pecahkan onclick. Kini hantar ID sahaja.
+    const c = CRMModule.getCustomers().find((x) => x.id === id);
+    if (!c) return;
+    const newName = await KetickModal.prompt('Kemaskini Nama:', c.name);
+    if (newName === null) return;
+    const newPhone = await KetickModal.prompt('Kemaskini No Telefon:', c.phone);
+    if (newPhone === null) return;
+    const res = CRMModule.updateCustomerDetails(id, newName, newPhone);
+    if (!res.success) return KetickModal.alert(res.msg);
+    KetickModal.toast('Data pelanggan dikemaskini');
+    refreshAllUI();
+};
+
+window.deleteCustomer = async function (id) {
+    if (!(await KetickModal.confirm('Padam pelanggan ini?'))) return;
+    CRMModule.deleteCustomer(id);
+    KetickModal.toast('Pelanggan dipadam', 'error');
+    refreshAllUI();
+};
+
+window.searchCustomer = async function () {
+    const phone = $('pos-phone').value.trim();
+    if (!phone) return KetickModal.alert('Sila masukkan no telefon.');
+    const found = CRMModule.findByPhone(phone);
+    if (found) {
+        $('pos-name').value = found.name;
+        KetickModal.toast(`Ditemui: ${found.name}`);
+    } else {
+        $('pos-name').value = '';
+        $('pos-name').focus();
+        KetickModal.toast('Pelanggan baru. Sila taip nama.', 'error');
+    }
+};
+
+window.toggleJail = function (phone) {
+    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('Pakej tidak menyokong fungsi ini.');
+    const jailed = WABlastModule.toggleJail(phone);
+    KetickModal.toast(jailed ? 'Pelanggan dikecualikan dari blast' : 'Pelanggan diaktifkan semula');
+    refreshAllUI();
+};
+
+window.addManualCustomer = function () {
+    if (!currentPlanConfig.enableCRM) return KetickModal.alert('Modul CRM dikunci.');
+    const res = CRMModule.saveCustomer($('crm-manual-name').value, $('crm-manual-phone').value);
+    if (!res.success) return KetickModal.alert(res.msg);
+    $('crm-manual-name').value = '';
+    $('crm-manual-phone').value = '';
+    KetickModal.toast(res.isNew ? 'Pelanggan ditambah' : 'Pelanggan sedia ada dikemaskini');
+    refreshAllUI();
+};
+
+window.importPhoneContacts = async function () {
+    if (!currentPlanConfig.enableCRM) return KetickModal.alert('Fungsi Import dikunci.');
+    const result = await CRMModule.importFromContacts();
+    if (!result.success) return KetickModal.alert(result.msg);
+    AudioEngine.playSuccess();
+    KetickModal.toast(`Berjaya import ${result.count} pelanggan!`);
+    refreshAllUI();
+};
+
+window.importExcelContacts = async function (input) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!currentPlanConfig.enableCRM) return KetickModal.alert('Fungsi Import dikunci.');
+    const result = await CRMModule.importFromExcel(file);
+    if (!result.success) return KetickModal.alert(result.msg);
+    KetickModal.toast(`Berjaya import ${result.count} pelanggan!`);
+    refreshAllUI();
+};
+
+// ---------------- BUKU 555 ----------------
+window.payBuku555 = async function (id) {
+    if (!currentPlanConfig.enableBuku555) return KetickModal.alert('Pakej tidak menyokong Buku 555.');
+    const d = Buku555Module.getDebts().find((x) => x.id === id);
+    if (!d) return;
+    const amt = await KetickModal.prompt(`Baki hutang ${d.name}: RM${money(d.amount)}\nMasukkan jumlah bayaran:`, money(d.amount));
+    if (amt === null || amt === '') return;
+    const res = Buku555Module.payDebt(id, amt);
+    if (!res.success) return KetickModal.alert(res.msg);
+    AudioEngine.playSuccess();
+    KetickModal.toast(res.settled ? 'Hutang LANGSAI!' : `Baki: RM${money(res.remaining)}`);
+    refreshAllUI();
+};
+
+window.remindDebt = function (id) {
+    const d = Buku555Module.getDebts().find((x) => x.id === id);
+    if (!d?.phone) return;
+    const biz = SettingsModule.getBizInfo();
+    const msg = `Salam ${d.name}, ini peringatan mesra dari ${biz.name}. Baki bil #${d.billNo} ialah RM${money(d.amount)}.` +
+        (biz.accNo ? ` Bayaran boleh dibuat ke ${biz.bank} ${biz.accNo} (${biz.accName}).` : '') + ' Terima kasih.';
+    window.open(`https://wa.me/${d.phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+};
+
+// ---------------- POS / TRANSAKSI ----------------
+window.addToCart = function (productId) {
+    const res = POSModule.addItem(productId);
+    if (!res.success) {
+        AudioEngine.playError();
+        return KetickModal.toast(res.msg, 'error');
+    }
+    AudioEngine.playBeep();
+    refreshAllUI();
+};
+
+window.removeFromCart = function (index) {
+    POSModule.removeItem(index);
+    if (!POSModule.appliedKupon) $('pos-kupon').value = '';
+    refreshAllUI();
+};
+
+let isProcessing = false; // elak tekan dua kali -> bil berganda
+window.processTransaction = async function (type, printMethod = 'PDF') {
+    if (isProcessing) return;
+    if (!POSModule.cart.length) return KetickModal.alert('Troli kosong!');
+
+    const phone = $('pos-phone').value.trim();
+    const name = $('pos-name').value.trim();
+    const payMethod = $('pos-payment-method').value;
+
+    if (!phone || !name) return KetickModal.alert('Sila isi Nama & No Telefon.');
+    if (payMethod === 'HUTANG' && !currentPlanConfig.enableBuku555) {
+        return KetickModal.alert('Pakej anda tidak menyokong HUTANG (Buku 555). Sila guna Tunai/Transfer.');
+    }
+    if (printMethod === 'BT' && !currentPlanConfig.enableBluetoothPrint) {
+        return KetickModal.alert(`Cetak Bluetooth tidak tersedia untuk pakej ${currentPlanConfig.planName}. Sila guna PDF.`);
+    }
+
+    // Semak stok semula (stok mungkin berubah selepas item masuk troli)
+    if (type === 'RECEIPT') {
+        for (const line of POSModule.cart) {
+            const p = InventoryModule.getById(line.id);
+            if (!p || p.qty < line.qty) return KetickModal.alert(`Stok ${line.name} tidak mencukupi (baki ${p ? p.qty : 0}).`);
+        }
+    }
+
+    isProcessing = true;
+    try {
+        const crmResult = CRMModule.saveCustomer(name, phone);
+        if (!crmResult.success) return KetickModal.alert(crmResult.msg);
+
+        const subtotal = POSModule.getSubtotal();
+        let discount = 0;
+        if (POSModule.appliedKupon) {
+            const check = KuponModule.verifyKupon(POSModule.appliedKupon, subtotal);
+            if (!check.valid) {
+                POSModule.appliedKupon = null;
+                refreshAllUI();
+                return KetickModal.alert(`Kupon batal: ${check.msg}`);
+            }
+            discount = check.discount;
+        }
+        const total = round2(Math.max(0, subtotal - discount));
+        const now = new Date();
+
+        const trx = {
+            billNo: POSModule.nextBillNo,
+            createdAt: now.toISOString(),       // format standard (untuk laporan)
+            date: now.toLocaleString('ms-MY'),  // paparan / keserasian lama
+            items: POSModule.cart.map((l) => ({ ...l })),
+            subtotal,
+            discount,
+            kupon: POSModule.appliedKupon,
+            total,
+            customer: { id: crmResult.customer.id, name: crmResult.customer.name, phone: crmResult.customer.phone },
+            paymentMethod: payMethod,
+            type
+        };
+
+        if (!HistoryModule.saveTransaction(trx)) return KetickModal.alert('Gagal simpan transaksi (storan penuh).');
+
+        if (type === 'RECEIPT') {
+            InventoryModule.decrementStock(trx.items);
+            if (trx.kupon) KuponModule.decrementKupon(trx.kupon);
+            if (payMethod === 'HUTANG') Buku555Module.addDebt(crmResult.customer, total, trx.billNo);
+        }
+        POSModule.incrementBillNo();
+
+        const biz = SettingsModule.getBizInfo();
+        if (printMethod === 'BT') {
+            const pr = await PrinterModule.printReceipt(trx, biz);
+            if (pr.success) KetickModal.toast(pr.msg);
+            else if (await KetickModal.confirm(`${pr.msg}\n\nJana PDF sebagai ganti?`)) {
+                BillingModule.generatePDF(trx, biz, currentPlanConfig);
+            }
+        } else {
+            BillingModule.generatePDF(trx, biz, currentPlanConfig);
+        }
+
+        POSModule.clearCart();
+        $('pos-phone').value = '';
+        $('pos-name').value = '';
+        $('pos-kupon').value = '';
+        refreshAllUI();
+        SyncModule.uploadData();
+        AudioEngine.playSuccess();
+        KetickModal.toast(`Bil #${trx.billNo} direkodkan!`);
+    } finally {
+        isProcessing = false;
+    }
+};
+
+window.cancelBill = async function () {
+    if (!POSModule.cart.length) return;
+    if (await KetickModal.confirm('Batalkan transaksi ini?')) {
+        POSModule.clearCart();
+        $('pos-kupon').value = '';
+        refreshAllUI();
+        KetickModal.toast('Troli dibersihkan', 'error');
+    }
+};
+
+window.reprintBill = function (billNo) {
+    const trx = HistoryModule.getByBillNo(billNo);
+    if (!trx) return KetickModal.alert('Rekod tidak dijumpai.');
+    BillingModule.generatePDF(trx, SettingsModule.getBizInfo(), currentPlanConfig);
+};
+
+// ---------------- SEJARAH ----------------
+let searchTimer = null;
+window.filterHistory = () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => HistoryModule.render('history-list', currentPlanConfig, $('history-search')?.value), 200);
+};
+
+// ---------------- LHDN ----------------
+window.deleteExpense = async function (id) {
+    if (!(await KetickModal.confirm('Padam perbelanjaan ini?'))) return;
+    LHDNModule.deleteExpense(id);
+    KetickModal.toast('Rekod dipadam', 'error');
+    refreshAllUI();
+};
+
+window.saveNewExpense = async function () {
+    if (!currentPlanConfig.enableLHDN) return KetickModal.alert('Modul LHDN dikunci.');
+    const desc = $('exp-desc').value;
+    const amount = $('exp-amount').value;
+    const cat = $('exp-cat').value;
+    const file = $('exp-img')?.files?.[0]; // BUG LAMA: #exp-img tiada dalam HTML -> crash
+
+    let img = null;
+    if (file) {
+        try { img = await compressImage(file, 600, 0.5); }
+        catch (e) { return KetickModal.alert(e.message); }
+    }
+    const res = LHDNModule.saveExpense(desc, amount, cat, img);
+    if (!res.success) return KetickModal.alert(res.msg);
+    AudioEngine.playSuccess();
+    KetickModal.toast('Perbelanjaan direkodkan!');
+    $('lhdn-expense-form').reset();
+    refreshAllUI();
+};
+
+window.generateTaxReport = async function (type) {
+    if (!currentPlanConfig.enableLHDN) return KetickModal.alert('Fungsi Export LHDN dikunci.');
+    const now = new Date();
+    const def = type === 'MONTH' ? `${String(now.getMonth() + 1).padStart(2, '0')}-${now.getFullYear()}` : String(now.getFullYear());
+    const val = await KetickModal.prompt(type === 'MONTH' ? 'Bulan (MM-YYYY):' : 'Tahun (YYYY):', def);
+    if (!val) return;
+    const res = LHDNModule.downloadTaxReport(type, val);
+    if (!res.success) return KetickModal.alert(res.msg);
+    KetickModal.toast(`Laporan: ${res.sales} jualan, ${res.expenses} belanja`);
+};
+
+window.generateEInvoiceJSON = function (billNo) {
+    if (!currentPlanConfig.enableLHDN) return KetickModal.alert('E-Invois tersedia untuk pakej LEGEND.');
+    const res = LHDNModule.generateEInvoiceJSON(billNo);
+    if (!res.success) KetickModal.alert(res.msg);
+};
+
+// ---------------- WA BLAST ----------------
+window.startWABlast = function () {
+    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('WA Blast dikunci.');
+    const msg = $('blast-msg').value.trim();
+    if (!msg) return KetickModal.alert('Isi mesej terlebih dahulu.');
+    const queue = WABlastModule.generateBlastLinks(msg);
+    if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif untuk dihantar.');
+    $('blast-status-display').innerHTML = queue.map((q, i) =>
+        `<a href="${escapeHTML(q.link)}" target="_blank" rel="noopener" onclick="this.classList.add('opacity-30')" class="block bg-indigo p-2 rounded-lg text-[10px] mt-1 text-white text-center">HANTAR ${i + 1}: ${escapeHTML(q.name)}</a>`
+    ).join('');
+    KetickModal.toast(`${queue.length} pautan dijana`);
+};
+
+let turboRunning = false;
+window.startTurboBlast = async function () {
+    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('WA Turbo dikunci.');
+    if (turboRunning) { turboRunning = false; return KetickModal.toast('Turbo dihentikan', 'error'); }
+    const msg = $('blast-msg').value.trim();
+    if (!msg) return KetickModal.alert('Isi mesej terlebih dahulu.');
+    const delay = Math.max(10, parseInt($('blast-delay').value, 10) || 30); // min 10s elak nombor diban
+    const queue = WABlastModule.generateTurboLinks(msg);
+    if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif.');
+    if (!(await KetickModal.confirm(`Mula Turbo Blast untuk ${queue.length} orang (selang ${delay}s)? Pastikan extension aktif & popup dibenarkan.\nTekan TURBO sekali lagi untuk henti.`))) return;
+
+    turboRunning = true;
+    const status = $('blast-status-display');
+    for (let i = 0; i < queue.length && turboRunning; i++) {
+        status.innerText = `Menghantar ${i + 1}/${queue.length}: ${queue[i].name}`;
+        const w = window.open(queue[i].link, 'ketick_wa');
+        if (!w) { turboRunning = false; return KetickModal.alert('Popup disekat browser. Benarkan popup untuk laman ini.'); }
+        if (i < queue.length - 1) await new Promise((r) => setTimeout(r, delay * 1000));
+    }
+    status.innerText = turboRunning ? `Selesai: ${queue.length} mesej` : 'Dihentikan';
+    turboRunning = false;
+};
+
+// ---------------- BORANG INVENTORI ----------------
+function setupEventListeners() {
+    const form = $('add-product-form');
+    if (!form) return;
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = {
+            name: $('p-name').value,
+            desc: $('p-desc').value,
+            price: $('p-price').value,
+            qty: $('p-qty').value
+        };
+        const file = $('p-img').files?.[0];
+        if (file) {
+            try { data.img = await compressImage(file); }
+            catch (err) { return KetickModal.alert(err.message); }
+        }
+
+        let res;
+        if (window.editingProductId) {
+            res = InventoryModule.updateProduct(window.editingProductId, data);
+        } else {
+            data.img = data.img || PLACEHOLDER_IMG;
+            res = InventoryModule.addProduct(data, currentPlanConfig);
+        }
+        // BUG LAMA: toast "berjaya" keluar walaupun had pakej menghalang
+        if (!res.success) return KetickModal.alert(res.msg);
+
+        KetickModal.toast(window.editingProductId ? 'Produk dikemaskini!' : 'Stok baru ditambah!');
+        window.cancelEditInventory();
+        refreshAllUI();
+        SyncModule.uploadData();
+    });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initApp);
+else initApp();

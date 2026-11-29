@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "KETICK4MICRO",
+  "short_name": "KETICK",
+  "description": "Sistem POS, Inventori & ERP Mikro",
+  "lang": "ms",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    { "src": "icon-001.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-001.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
