@@ -1,6 +1,6 @@
 // =====================================================
 // KETICK4MICRO - App Controller
-// Sistem activation key lama DIBUANG. Pelan kini dari PlanManager.
+// Pelan dari PlanManager (token lesen ditandatangani server).
 // =====================================================
 import { BasicPlan } from '../plans/basic.js';
 import { ProPlan } from '../plans/pro.js';
@@ -194,10 +194,12 @@ function applyPlan() {
     updateInstallButton();
 }
 
-window.addEventListener('ketick:plan-changed', () => {
+window.addEventListener('ketick:plan-changed', (e) => {
     applyPlan();
     refreshAllUI();
-    KetickModal.toast(`Pelan: ${currentPlanConfig.planName}`);
+    if (!$('account-page')?.classList.contains('hidden')) window.openAccountPage();
+    if (e.detail?.msg) KetickModal.alert(e.detail.msg);
+    else if (!e.detail?.silent) KetickModal.toast(`Pelan: ${currentPlanConfig.planName}`);
 });
 
 function setupDevTrigger() {
@@ -280,7 +282,7 @@ window.buyPlan = async function (planName) {
     const link = links[planName];
     if (!link) return KetickModal.alert('Pautan bayaran tidak dijumpai.');
     window.open(link, '_blank', 'noopener');
-    await KetickModal.alert('Selepas bayaran berjaya, hantar resit kepada admin melalui WhatsApp untuk pengaktifan pakej.');
+    await KetickModal.alert('Selepas bayaran berjaya, hantar resit kepada admin melalui WhatsApp. Admin akan beri KOD AKTIVASI. Masukkan kod di halaman Akaun.');
 };
 
 window.openSettings = function () {
@@ -332,6 +334,8 @@ window.openAccountPage = function () {
     const status = PlanManager.getStatus();
     openPage('account-page');
     $('acc-plan-name').innerText = `PAKEJ ${status.plan}`;
+    $('acc-code').innerText = status.code ? `Kod: ${status.code}` : '';
+    $('acc-activate-wrap')?.classList.toggle('hidden', status.source === 'server' && status.plan === 'LEGEND');
     const days = $('acc-days-left');
     if (status.expiresAt) {
         const diff = Math.ceil((status.expiresAt - Date.now()) / 86400000);
@@ -354,6 +358,30 @@ window.openAccountPage = function () {
         <li>${yes(p.canUploadLogo)} Logo Sendiri</li>`;
 };
 window.closeAccountPage = () => closePage('account-page');
+
+let isActivating = false;
+window.activateLicense = async function () {
+    if (isActivating) return;
+    const input = $('acc-code-input');
+    const btn = $('acc-activate-btn');
+    isActivating = true;
+    btn.disabled = true;
+    btn.innerText = 'MENYEMAK...';
+    try {
+        const r = await PlanManager.activate(input.value);
+        if (!r.success) {
+            AudioEngine.playError();
+            return KetickModal.alert(r.msg);
+        }
+        input.value = '';
+        AudioEngine.playSuccess();
+        KetickModal.alert(`Berjaya! Pakej ${r.plan} aktif sehingga ${new Date(r.expiresAt).toLocaleDateString('ms-MY')}.`);
+    } finally {
+        isActivating = false;
+        btn.disabled = false;
+        btn.innerText = 'AKTIFKAN';
+    }
+};
 
 window.contactSupport = function () {
     const msg = encodeURIComponent(`Salam Admin Ketick. Saya pengguna Ketick4Micro (pakej ${currentPlanConfig.planName}) dan perlukan bantuan.`);

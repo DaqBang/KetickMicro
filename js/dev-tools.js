@@ -4,7 +4,7 @@ import { Storage } from '../modules/utils.js';
 // Dev Panel hanya untuk pembangun:
 //  - Automatik di localhost / 127.0.0.1 (cth: preview Acode)
 //  - Atau buka app dengan ?dev=1 sekali (disimpan), ?dev=0 untuk tutup
-// AMARAN: Sementara sistem aktivasi baru belum siap, sesiapa yang tahu ?dev=1 boleh tukar pelan.
+// Tukar pelan dari panel ini hanya berkesan di localhost (lihat PlanManager.setPlan).
 const DEV_FLAG = 'ketick_dev';
 
 export function isDevAllowed() {
