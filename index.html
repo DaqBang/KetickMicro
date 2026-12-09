@@ -299,7 +299,14 @@
             </div>
             <div class="glass-panel p-5 rounded-xl mt-4 space-y-2">
                 <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Backup Data</p>
-                <p class="text-[9px] text-gray-500">Data disimpan dalam telefon ini sahaja. Buat backup sebelum clear cache / tukar telefon.</p>
+                <p id="backup-note" class="text-[9px] text-gray-500">Data disimpan dalam telefon ini sahaja. Buat backup sebelum clear cache / tukar telefon.</p>
+                <div id="cloud-backup-wrap" class="hidden space-y-2">
+                    <p id="cloud-backup-info" class="text-[9px] text-lime font-mono">☁ Backup awan: menyemak...</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="backupNow()" class="bg-fluxCyan text-black py-2 rounded-lg text-[10px] font-bold">☁ Backup Sekarang</button>
+                        <button onclick="restoreCloud()" class="glass-input py-2 rounded-lg text-[10px] font-bold">☁ Pulihkan Awan</button>
+                    </div>
+                </div>
                 <div class="grid grid-cols-2 gap-2">
                     <button onclick="exportBackup()" class="glass-input py-2 rounded-lg text-[10px] font-bold">⬇ Export</button>
                     <label class="glass-input py-2 rounded-lg text-[10px] font-bold text-center cursor-pointer">⬆ Pulihkan

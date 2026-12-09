@@ -198,6 +198,8 @@ window.addEventListener('ketick:plan-changed', (e) => {
     applyPlan();
     refreshAllUI();
     if (!$('account-page')?.classList.contains('hidden')) window.openAccountPage();
+    if (!$('settings-page')?.classList.contains('hidden')) renderCloudBackup();
+    SyncModule.showLastBackup();
     if (e.detail?.msg) KetickModal.alert(e.detail.msg);
     else if (!e.detail?.silent) KetickModal.toast(`Pelan: ${currentPlanConfig.planName}`);
 });
@@ -218,6 +220,7 @@ function setupDevTrigger() {
 function initApp() {
     console.log('[KETICK4MICRO] Sistem bermula.');
     PlanManager.init();
+    SyncModule.init();
     applyPlan();
     populateExpenseCategories();
     refreshAllUI();
@@ -289,6 +292,7 @@ window.openSettings = function () {
     openPage('settings-page');
     SettingsModule.loadToForm();
     $('logo-upload-wrap')?.classList.toggle('opacity-40', !currentPlanConfig.canUploadLogo);
+    renderCloudBackup();
 };
 window.closeSettings = () => closePage('settings-page');
 
@@ -319,6 +323,48 @@ window.previewLogo = async function (input) {
 window.resetLogo = () => { $('logo-preview').src = PLACEHOLDER_IMG; };
 
 window.exportBackup = () => { SyncModule.exportBackup(); KetickModal.toast('Backup dimuat turun'); };
+// ---------------- BACKUP AWAN ----------------
+const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+async function renderCloudBackup() {
+    const cloud = SyncModule.hasCloud();
+    $('cloud-backup-wrap')?.classList.toggle('hidden', !cloud);
+    $('backup-note').innerText = cloud
+        ? 'Data dibackup ke awan secara automatik. Tukar telefon? Minta admin reset kod, aktifkan semula, kemudian Pulihkan Awan.'
+        : 'Data disimpan dalam telefon ini sahaja. Buat backup sebelum clear cache / tukar telefon. Pakej berbayar dapat backup awan automatik.';
+    if (!cloud) return;
+    const info = $('cloud-backup-info');
+    info.innerText = '☁ Backup awan: menyemak...';
+    const r = await SyncModule.cloudInfo();
+    info.innerText = r.exists
+        ? `☁ Backup awan terakhir: ${formatDateTime(r.updatedAt)} (${fmtSize(r.size)})`
+        : '☁ Belum ada backup awan.';
+}
+
+window.backupNow = async function () {
+    if (!(await SyncModule.uploadNow())) return KetickModal.alert('Backup gagal. Semak internet dan cuba lagi.');
+    KetickModal.toast('Backup awan berjaya');
+    renderCloudBackup();
+};
+
+window.restoreCloud = async function (skipConfirm = false) {
+    if (!skipConfirm && !(await KetickModal.confirm('Pulihkan data dari backup awan? Data dalam telefon ini akan DIGANTI.'))) return;
+    const r = await SyncModule.restoreFromCloud();
+    if (!r.success) return KetickModal.alert(r.msg);
+    await KetickModal.alert(`Data dipulihkan (backup ${formatDateTime(r.updatedAt)}). App akan dimuat semula.`);
+    location.reload();
+};
+
+// Lepas aktifkan kod: tawar pulihkan backup awan (cth. pelanggan tukar telefon)
+async function offerCloudRestore() {
+    const info = await SyncModule.cloudInfo();
+    if (!info.exists) return SyncModule.uploadData();
+    const msg = SyncModule.hasLocalData()
+        ? `Ada backup awan (${formatDateTime(info.updatedAt)}). Pulihkan? Data dalam telefon ini akan DIGANTI.`
+        : `Ada backup awan (${formatDateTime(info.updatedAt)}). Pulihkan data anda sekarang?`;
+    if (await KetickModal.confirm(msg)) window.restoreCloud(true);
+}
+
 window.importBackup = async (input) => {
     const file = input.files?.[0];
     input.value = '';
@@ -375,7 +421,8 @@ window.activateLicense = async function () {
         }
         input.value = '';
         AudioEngine.playSuccess();
-        KetickModal.alert(`Berjaya! Pakej ${r.plan} aktif sehingga ${new Date(r.expiresAt).toLocaleDateString('ms-MY')}.`);
+        await KetickModal.alert(`Berjaya! Pakej ${r.plan} aktif sehingga ${new Date(r.expiresAt).toLocaleDateString('ms-MY')}.`);
+        offerCloudRestore();
     } finally {
         isActivating = false;
         btn.disabled = false;

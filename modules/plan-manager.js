@@ -143,6 +143,11 @@ export const PlanManager = {
         };
     },
 
+    // Token lesen sah (untuk backup awan). null jika pelan percuma.
+    getToken() {
+        return state.source === 'server' ? Storage.getRaw(TOKEN_KEY) : null;
+    },
+
     // Override pelan untuk Dev Panel. Hanya berkesan di localhost.
     setPlan(planName) {
         if (!isDevHost()) return false;
