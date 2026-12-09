@@ -4,6 +4,11 @@
 
 // --- STORAGE SELAMAT (tak crash bila data rosak / storan penuh) ---
 export const Storage = {
+    // Dipanggil selepas setiap tulisan berjaya (digunakan oleh SyncModule untuk auto-backup)
+    onChange: null,
+    _changed(key) {
+        try { Storage.onChange?.(key); } catch (e) { /* abaikan */ }
+    },
     get(key, fallback = null) {
         try {
             const raw = localStorage.getItem(key);
@@ -18,6 +23,7 @@ export const Storage = {
     set(key, value) {
         try {
             localStorage.setItem(key, JSON.stringify(value));
+            Storage._changed(key);
             return true;
         } catch (e) {
             console.error(`[KETICK] Gagal simpan '${key}':`, e);
@@ -29,7 +35,7 @@ export const Storage = {
         try { return localStorage.getItem(key); } catch (e) { return null; }
     },
     setRaw(key, value) {
-        try { localStorage.setItem(key, String(value)); return true; } catch (e) { return false; }
+        try { localStorage.setItem(key, String(value)); Storage._changed(key); return true; } catch (e) { return false; }
     },
     remove(key) {
         try { localStorage.removeItem(key); } catch (e) { /* abaikan */ }
