@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Ketick Admin - Lesen</title>
+<style>
+  :root { --bg:#050505; --card:#121217; --line:#ffffff1a; --cyan:#00E5FF; --lime:#39FF14; --orange:#FF5722; --txt:#e5e7eb; --mute:#9ca3af; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:14px/1.4 system-ui, sans-serif; }
+  .wrap { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:16px; letter-spacing:.15em; color:var(--cyan); margin:8px 0 16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:11px; text-transform:uppercase; letter-spacing:.12em; color:var(--mute); margin:0 0 10px; }
+  input, select, button { font:inherit; border-radius:10px; border:1px solid var(--line); padding:11px; width:100%; background:#0b0b0f; color:var(--txt); }
+  button { background:var(--cyan); color:#000; font-weight:700; border:0; cursor:pointer; }
+  button.sec { background:#2a2a2a; color:#fff; }
+  button.warn { background:var(--orange); color:#fff; }
+  button.sm { width:auto; padding:6px 10px; font-size:11px; }
+  button:disabled { opacity:.5; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px; }
+  .stack > * { margin-bottom:8px; }
+  .code { font-family:ui-monospace, monospace; font-weight:700; color:var(--lime); letter-spacing:.05em; }
+  .lic { border-top:1px solid var(--line); padding:10px 0; }
+  .lic:first-child { border-top:0; }
+  .meta { color:var(--mute); font-size:11px; }
+  .badge { font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; margin-left:6px; }
+  .NEW { background:#00E5FF22; color:var(--cyan); } .ACTIVE { background:#39FF1422; color:var(--lime); } .REVOKED { background:#FF572222; color:var(--orange); }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .hidden { display:none; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--lime); color:#000; padding:10px 16px; border-radius:10px; font-weight:700; font-size:12px; opacity:0; transition:.2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>KETICK ADMIN · LESEN</h1>
+
+  <div id="login" class="card stack">
+    <h2>Log Masuk Admin</h2>
+    <input id="secret" type="password" placeholder="Kata laluan admin (ADMIN_SECRET)" autocomplete="current-password">
+    <button onclick="login()">Masuk</button>
+  </div>
+
+  <div id="panel" class="hidden">
+    <div class="card">
+      <h2>Jana Kod Aktivasi</h2>
+      <div class="row">
+        <select id="plan">
+          <option value="PRO">PRO</option>
+          <option value="PREMIUM">PREMIUM</option>
+          <option value="LEGEND">LEGEND</option>
+        </select>
+        <select id="days">
+          <option value="7">7 hari (Trial)</option>
+          <option value="30" selected>30 hari</option>
+          <option value="90">90 hari</option>
+          <option value="365">1 tahun</option>
+          <option value="36500">Seumur hidup</option>
+        </select>
+      </div>
+      <div class="row">
+        <input id="qty" type="number" min="1" max="50" value="1" inputmode="numeric" placeholder="Bilangan">
+        <input id="note" placeholder="Nota (nama / no tel)">
+      </div>
+      <button id="btn-create" onclick="createCodes()">Jana Kod</button>
+      <div id="new-codes" class="stack" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Senarai Lesen</h2>
+      <div class="row">
+        <input id="search" placeholder="Cari kod / nota" onkeydown="if(event.key==='Enter') loadList()">
+        <button class="sec" onclick="loadList()">Cari / Muat Semula</button>
+      </div>
+      <div id="list"></div>
+    </div>
+
+    <button class="sec" onclick="logout()">Log Keluar</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const API = 'https://ycymwqsoijrvtarpskce.supabase.co/functions/v1/license-admin';
+const SKEY = 'ketick_admin_secret';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const fmt = (d) => d ? new Date(d).toLocaleDateString('ms-MY', { day:'2-digit', month:'short', year:'numeric' }) : '-';
+const daysLabel = (n) => n >= 36500 ? 'Seumur hidup' : `${n} hari`;
+
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+async function api(body) {
+  const secret = sessionStorage.getItem(SKEY) || '';
+  const res = await fetch(API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-admin-secret': secret },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({ ok: false, msg: 'Respons server tidak sah.' }));
+  if (res.status === 401) { logout(); }
+  return data;
+}
+
+async function login() {
+  const s = $('secret').value.trim();
+  if (!s) return;
+  sessionStorage.setItem(SKEY, s);
+  const r = await api({ action: 'list', limit: 50 });
+  if (!r.ok) { sessionStorage.removeItem(SKEY); return alert(r.msg || 'Gagal log masuk.'); }
+  $('secret').value = '';
+  $('login').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+  renderList(r.licenses);
+}
+
+function logout() {
+  sessionStorage.removeItem(SKEY);
+  $('panel').classList.add('hidden');
+  $('login').classList.remove('hidden');
+}
+
+async function createCodes() {
+  const btn = $('btn-create');
+  btn.disabled = true;
+  try {
+    const r = await api({ action: 'create', plan: $('plan').value, days: $('days').value, qty: $('qty').value, note: $('note').value });
+    if (!r.ok) return alert(r.msg);
+    $('new-codes').innerHTML = r.codes.map((c) => {
+      const msg = `Terima kasih kerana melanggan Ketick4Micro!\n\nPakej: ${c.plan} (${daysLabel(c.duration_days)})\nKod aktivasi: ${c.code}\n\nCara aktifkan: buka app > ikon Akaun > masukkan kod > AKTIFKAN.\nSatu kod untuk satu telefon.`;
+      return `<div class="lic">
+        <div class="code">${esc(c.code)}</div>
+        <div class="meta">${esc(c.plan)} · ${daysLabel(c.duration_days)}${c.note ? ' · ' + esc(c.note) : ''}</div>
+        <div class="acts">
+          <button class="sm" onclick="copyText('${esc(c.code)}')">Salin kod</button>
+          <button class="sm sec" onclick="shareWA(${esc(JSON.stringify(msg))})">Hantar WhatsApp</button>
+        </div></div>`;
+    }).join('');
+    $('note').value = '';
+    toast(`${r.codes.length} kod dijana`);
+    loadList();
+  } finally { btn.disabled = false; }
+}
+
+async function loadList() {
+  const r = await api({ action: 'list', search: $('search').value, limit: 100 });
+  if (!r.ok) return alert(r.msg);
+  renderList(r.licenses);
+}
+
+function renderList(rows) {
+  if (!rows?.length) return ($('list').innerHTML = '<p class="meta">Tiada lesen.</p>');
+  $('list').innerHTML = rows.map((l) => {
+    const expired = l.expires_at && new Date(l.expires_at) < new Date();
+    return `<div class="lic">
+      <div><span class="code">${esc(l.code)}</span><span class="badge ${esc(l.status)}">${expired && l.status === 'ACTIVE' ? 'TAMAT' : esc(l.status)}</span></div>
+      <div class="meta">${esc(l.plan)} · ${daysLabel(l.duration_days)}${l.note ? ' · ' + esc(l.note) : ''}</div>
+      <div class="meta">Aktif: ${fmt(l.activated_at)} · Tamat: ${fmt(l.expires_at)} · Peranti: ${l.device_id ? 'terikat' : 'tiada'}</div>
+      <div class="acts">
+        <button class="sm" onclick="copyText('${esc(l.code)}')">Salin</button>
+        ${l.device_id ? `<button class="sm sec" onclick="act('reset','${esc(l.code)}')">Reset peranti</button>` : ''}
+        <button class="sm sec" onclick="extend('${esc(l.code)}')">Tambah hari</button>
+        ${l.status !== 'REVOKED' ? `<button class="sm warn" onclick="act('revoke','${esc(l.code)}')">Batal</button>` : ''}
+      </div></div>`;
+  }).join('');
+}
+
+async function act(action, code) {
+  const label = action === 'revoke' ? 'BATALKAN lesen' : 'Reset peranti untuk';
+  if (!confirm(`${label} ${code}?`)) return;
+  const r = await api({ action, code });
+  if (!r.ok) return alert(r.msg);
+  toast('Dikemaskini');
+  loadList();
+}
+
+async function extend(code) {
+  const d = prompt(`Tambah berapa hari untuk ${code}?`, '30');
+  if (!d) return;
+  const r = await api({ action: 'extend', code, days: d });
+  if (!r.ok) return alert(r.msg);
+  toast(`Tamat baru: ${fmt(r.license.expires_at)}`);
+  loadList();
+}
+
+function copyText(t) { navigator.clipboard.writeText(t).then(() => toast('Disalin')); }
+function shareWA(msg) { window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener'); }
+
+if (sessionStorage.getItem(SKEY)) {
+  api({ action: 'list', limit: 50 }).then((r) => {
+    if (r.ok) { $('login').classList.add('hidden'); $('panel').classList.remove('hidden'); renderList(r.licenses); }
+  });
+}
+</script>
+</body>
+</html>

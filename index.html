@@ -344,6 +344,13 @@
             <div class="glass-panel p-5 rounded-xl text-center">
                 <p id="acc-plan-name" class="text-xl font-extrabold text-white">BASIC</p>
                 <p id="acc-days-left" class="text-lg font-bold text-gray-400 font-mono">-</p>
+                <p id="acc-code" class="text-[9px] text-gray-500 font-mono mt-1"></p>
+            </div>
+            <div id="acc-activate-wrap" class="glass-panel p-4 rounded-xl mt-4 space-y-2">
+                <p class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Masukkan Kod Aktivasi</p>
+                <input type="text" id="acc-code-input" placeholder="KTK-XXXX-XXXX-XXXX" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" class="glass-input p-3 rounded-lg w-full text-xs uppercase font-mono text-center tracking-widest" onkeydown="if(event.key==='Enter') activateLicense()">
+                <button id="acc-activate-btn" onclick="activateLicense()" class="w-full bg-lime text-black py-3 rounded-lg text-[10px] font-bold uppercase tracking-widest">Aktifkan</button>
+                <p class="text-[9px] text-gray-500">Satu kod untuk satu telefon. Tukar telefon? Hubungi admin untuk reset.</p>
             </div>
             <ul id="acc-features" class="glass-panel p-5 rounded-xl mt-4 text-xs text-gray-300 space-y-1"></ul>
             <div class="grid grid-cols-2 gap-2 mt-4">
