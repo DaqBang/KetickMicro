@@ -304,7 +304,8 @@ function renderPricingList() {
                 </button>`).join('')}
             </div>
         </div>`).join('') +
-        '<p class="text-[9px] text-gray-500 text-center pt-1">Bayaran terus ke akaun DuitNow QR DB Smarthome &amp; Security. Kod aktivasi dihantar melalui WhatsApp.</p>';
+        '<p class="text-[9px] text-gray-500 text-center pt-1">Bayaran terus ke akaun DuitNow QR DB Smarthome &amp; Security. Kod aktivasi dihantar melalui WhatsApp.<br>' +
+        'Dengan melanggan, anda bersetuju dengan <a href="terma.html" class="text-fluxCyan underline">Terma &amp; Syarat</a> dan <a href="privasi.html" class="text-fluxCyan underline">Polisi Privasi</a>.</p>';
 }
 
 window.showPricingList = function () {
