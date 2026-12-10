@@ -273,20 +273,79 @@ window.switchTab = function (tabId) {
 const openPage = (id) => { $(id)?.classList.remove('hidden'); document.body.style.overflow = 'hidden'; };
 const closePage = (id) => { $(id)?.classList.add('hidden'); document.body.style.overflow = ''; };
 
-window.openPricingPage = () => openPage('pricing-page');
+// ---------------- HARGA & BAYARAN (DuitNow QR) ----------------
+const ADMIN_WA = '601123266755';
+const PRICING = [
+    { plan: 'PRO', color: 'text-white', btn: 'bg-fluxCyan text-black', border: '',
+      features: '20 produk · Kupon · Logo sendiri',
+      options: [{ id: 'PRO-1M', label: 'Bulanan', price: 29, per: '/bulan' }] },
+    { plan: 'PREMIUM', color: 'text-fluxPurple', btn: 'bg-fluxPurple text-white', border: 'border border-fluxPurple/40',
+      features: '50 produk · CRM · Buku 555 · Cetak Bluetooth',
+      options: [{ id: 'PREMIUM-1M', label: 'Bulanan', price: 59, per: '/bulan' }] },
+    { plan: 'LEGEND', color: 'text-lime', btn: 'bg-lime text-black', border: 'border border-lime/40',
+      features: 'Tanpa had produk · LHDN & e-Invois · WA Blast · Tiada watermark',
+      options: [
+          { id: 'LEGEND-1M', label: 'Bulanan', price: 89, per: '/bulan' },
+          { id: 'LEGEND-LIFE', label: 'Seumur Hidup', price: 199, per: ' sekali bayar', badge: 'TAWARAN' }
+      ] }
+];
+let selectedOffer = null;
+
+function renderPricingList() {
+    $('pricing-list').innerHTML = PRICING.map((p) => `
+        <div class="glass-panel p-4 rounded-xl ${p.border}">
+            <b class="${p.color}">${p.plan}</b>
+            <p class="text-[10px] text-gray-400 mt-1 mb-3">${p.features}</p>
+            <div class="space-y-2">
+                ${p.options.map((o) => `
+                <button onclick="selectOffer('${o.id}')" class="w-full ${p.btn} px-4 py-2.5 rounded-lg text-[11px] font-bold flex justify-between items-center">
+                    <span>${o.label}${o.badge ? ` <span class="ml-1 text-[8px] bg-black/30 px-1.5 py-0.5 rounded">${o.badge}</span>` : ''}</span>
+                    <span class="font-mono">RM${o.price}<span class="text-[9px] font-normal">${o.per}</span></span>
+                </button>`).join('')}
+            </div>
+        </div>`).join('') +
+        '<p class="text-[9px] text-gray-500 text-center pt-1">Bayaran terus ke akaun DuitNow QR DB Smarthome &amp; Security. Kod aktivasi dihantar melalui WhatsApp.</p>';
+}
+
+window.showPricingList = function () {
+    selectedOffer = null;
+    renderPricingList();
+    $('pricing-list').classList.remove('hidden');
+    $('pay-panel').classList.add('hidden');
+};
+
+window.selectOffer = function (id) {
+    for (const p of PRICING) {
+        const o = p.options.find((x) => x.id === id);
+        if (o) selectedOffer = { plan: p.plan, ...o };
+    }
+    if (!selectedOffer) return;
+    $('pay-plan').innerText = `PAKEJ ${selectedOffer.plan} · ${selectedOffer.label}`;
+    $('pay-amount').innerText = `RM ${selectedOffer.price}.00`;
+    $('pricing-list').classList.add('hidden');
+    $('pay-panel').classList.remove('hidden');
+    $('pricing-page').scrollTop = 0;
+};
+
+window.sendPaymentProof = function () {
+    if (!selectedOffer) return;
+    const biz = SettingsModule.getBizInfo();
+    const msg = [
+        'Salam Admin Ketick4Micro, saya sudah buat bayaran.',
+        `Pakej: ${selectedOffer.plan} (${selectedOffer.label})`,
+        `Jumlah: RM${selectedOffer.price}.00`,
+        `Nama perniagaan: ${biz.name || '-'}`,
+        '',
+        'Resit bayaran dilampirkan. Mohon kod aktivasi. Terima kasih.'
+    ].join('\n');
+    window.open(`https://wa.me/${ADMIN_WA}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+};
+
+window.openPricingPage = () => { window.showPricingList(); openPage('pricing-page'); };
 window.closePricingPage = () => closePage('pricing-page');
 
-window.buyPlan = async function (planName) {
-    const links = {
-        PRO: 'https://toyyibpay.com/Ketick4MicroPRO',
-        PREMIUM: 'https://toyyibpay.com/Ketick4MicroPREMIUM',
-        LEGEND: 'https://toyyibpay.com/Ketick4MicroLEGEND'
-    };
-    const link = links[planName];
-    if (!link) return KetickModal.alert('Pautan bayaran tidak dijumpai.');
-    window.open(link, '_blank', 'noopener');
-    await KetickModal.alert('Selepas bayaran berjaya, hantar resit kepada admin melalui WhatsApp. Admin akan beri KOD AKTIVASI. Masukkan kod di halaman Akaun.');
-};
+// Serasi dengan panggilan lama
+window.buyPlan = (planName) => { window.openPricingPage(); window.selectOffer(`${planName}-1M`); };
 
 window.openSettings = function () {
     openPage('settings-page');
@@ -432,7 +491,7 @@ window.activateLicense = async function () {
 
 window.contactSupport = function () {
     const msg = encodeURIComponent(`Salam Admin Ketick. Saya pengguna Ketick4Micro (pakej ${currentPlanConfig.planName}) dan perlukan bantuan.`);
-    window.open(`https://wa.me/601123266755?text=${msg}`, '_blank', 'noopener');
+    window.open(`https://wa.me/${ADMIN_WA}?text=${msg}`, '_blank', 'noopener');
 };
 
 // ---------------- RENDER ----------------

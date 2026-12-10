@@ -1,5 +1,5 @@
 // Naikkan versi setiap kali deploy supaya cache lama dibuang
-const CACHE_NAME = 'ketick-pwa-v29';
+const CACHE_NAME = 'ketick-pwa-v30';
 
 // Fail app (precache) — supaya app boleh buka OFFLINE sepenuhnya
 const APP_SHELL = [
@@ -7,6 +7,7 @@ const APP_SHELL = [
     './index.html',
     './manifest.json',
     './icon-001.png',
+    './payment-qr.jpg',
     './css/style.css',
     './js/app.js',
     './js/dev-tools.js',
@@ -54,7 +55,7 @@ self.addEventListener('fetch', (event) => {
     // BUG LAMA: cache.put() pada POST / chrome-extension -> ralat
     if (req.method !== 'GET' || !req.url.startsWith('http')) return;
     // Jangan cache pautan bayaran / WhatsApp
-    if (/toyyibpay|whatsapp|wa\.me/.test(req.url)) return;
+    if (/supabase\.co|whatsapp|wa\.me/.test(req.url)) return;
 
     event.respondWith(
         fetch(req)
