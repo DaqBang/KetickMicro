@@ -324,19 +324,26 @@
                 <h2 class="text-sm font-bold uppercase tracking-widest text-fluxCyan">Naik Taraf Pakej</h2>
                 <button onclick="closePricingPage()" class="glass-input px-3 py-1 rounded-lg text-xs" aria-label="Tutup">✕</button>
             </div>
-            <div class="space-y-3">
-                <div class="glass-panel p-4 rounded-xl">
-                    <div class="flex justify-between items-center"><b class="text-white">PRO</b><button onclick="buyPlan('PRO')" class="bg-fluxCyan text-black px-4 py-2 rounded-lg text-[10px] font-bold">LANGGAN</button></div>
-                    <p class="text-[10px] text-gray-400 mt-1">20 produk · Kupon · Logo sendiri</p>
+            <div id="pricing-list" class="space-y-3"></div>
+
+            <!-- Panel bayaran DuitNow QR -->
+            <div id="pay-panel" class="hidden">
+                <div class="glass-panel p-4 rounded-xl text-center border border-fluxCyan/30">
+                    <p class="text-[10px] uppercase tracking-widest text-gray-400">Anda melanggan</p>
+                    <p id="pay-plan" class="text-lg font-extrabold text-white"></p>
+                    <p id="pay-amount" class="text-3xl font-bold font-mono text-lime my-1"></p>
+                    <img src="payment-qr.jpg" alt="DuitNow QR DB Smarthome &amp; Security" class="w-full max-w-[260px] mx-auto rounded-xl my-3">
+                    <a href="payment-qr.jpg" download="Ketick4Micro-DuitNow-QR.jpg" class="block glass-input py-2 rounded-lg text-[10px] font-bold uppercase">⬇ Simpan QR ke Galeri</a>
                 </div>
-                <div class="glass-panel p-4 rounded-xl border border-fluxPurple/40">
-                    <div class="flex justify-between items-center"><b class="text-fluxPurple">PREMIUM</b><button onclick="buyPlan('PREMIUM')" class="bg-fluxPurple text-white px-4 py-2 rounded-lg text-[10px] font-bold">LANGGAN</button></div>
-                    <p class="text-[10px] text-gray-400 mt-1">50 produk · CRM · Buku 555 · Cetak Bluetooth</p>
-                </div>
-                <div class="glass-panel p-4 rounded-xl border border-lime/40">
-                    <div class="flex justify-between items-center"><b class="text-lime">LEGEND</b><button onclick="buyPlan('LEGEND')" class="bg-lime text-black px-4 py-2 rounded-lg text-[10px] font-bold">LANGGAN</button></div>
-                    <p class="text-[10px] text-gray-400 mt-1">Tanpa had produk · LHDN & e-Invois · WA Blast · Tiada watermark</p>
-                </div>
+                <ol class="glass-panel p-4 rounded-xl mt-3 text-[11px] text-gray-300 space-y-2 list-decimal list-inside">
+                    <li>Buka app bank / e-wallet, pilih <b>Scan DuitNow QR</b>. Jika guna telefon yang sama, simpan QR dulu dan pilih dari galeri.</li>
+                    <li>Bayar <b>jumlah tepat</b> seperti di atas kepada <b>DB SMARTHOME &amp; SECURITY</b>.</li>
+                    <li>Screenshot resit bayaran.</li>
+                    <li>Tekan butang di bawah dan lampirkan screenshot resit dalam WhatsApp.</li>
+                    <li>Admin akan hantar <b>kod aktivasi</b>. Masukkan kod di halaman Akaun.</li>
+                </ol>
+                <button onclick="sendPaymentProof()" class="w-full bg-lime text-black py-3 rounded-lg text-[11px] font-bold uppercase tracking-widest mt-3">💬 Hantar Resit WhatsApp</button>
+                <button onclick="showPricingList()" class="w-full text-[10px] text-gray-400 py-3 uppercase tracking-widest">← Tukar pakej</button>
             </div>
         </div>
     </div>
