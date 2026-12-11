@@ -81,9 +81,9 @@ export function safeImg(src) {
 // Placeholder offline (via.placeholder.com dah ditutup)
 export const PLACEHOLDER_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">' +
-    '<rect width="100" height="100" fill="#141419"/>' +
-    '<path d="M30 65l12-15 9 11 7-8 12 12z" fill="#00E5FF" opacity=".5"/>' +
-    '<circle cx="38" cy="38" r="6" fill="#B000FF" opacity=".6"/></svg>'
+    '<rect width="100" height="100" fill="#E8EEF7"/>' +
+    '<path d="M30 65l12-15 9 11 7-8 12 12z" fill="#2563EB" opacity=".45"/>' +
+    '<circle cx="38" cy="38" r="6" fill="#0D9488" opacity=".55"/></svg>'
 );
 
 // --- TARIKH ---
