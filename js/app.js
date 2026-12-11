@@ -18,7 +18,7 @@ import { HistoryModule } from '../modules/history.js';
 import { CRMModule } from '../modules/crm.js';
 import { KuponModule } from '../modules/kupon.js';
 import { Buku555Module } from '../modules/buku555.js';
-import { WABlastModule } from '../modules/wablast.js';
+import { WABlastModule, SEGMENTS } from '../modules/wablast.js';
 import { PrinterModule } from '../modules/printer.js';
 import { LHDNModule, EXPENSE_CATEGORIES } from '../modules/lhdn.js';
 import { PlanManager } from '../modules/plan-manager.js';
@@ -560,6 +560,7 @@ function renderCRM() {
     $('crm-tools')?.classList.toggle('hidden', !currentPlanConfig.enableCRM);
     $('wablast-panel')?.classList.toggle('hidden', !currentPlanConfig.enableWABlast);
     if (!currentPlanConfig.enableCRM) return (container.innerHTML = lockMsg('Modul CRM'));
+    renderBlast();
 
     const customers = CRMModule.getCustomers();
     if (!customers.length) return (container.innerHTML = emptyState('Tiada Rekod Pelanggan'));
@@ -572,6 +573,7 @@ function renderCRM() {
             <div class="min-w-0"><div class="font-bold text-xs text-white truncate">${escapeHTML(c.name)}</div><div class="text-[10px] text-primary font-mono">${escapeHTML(c.phone)}</div></div>
             <div class="flex items-center gap-2 shrink-0">
                 <button onclick="editCustomer(${c.id})" class="text-[10px] bg-white/10 text-white px-2 py-1 rounded">Edit</button>
+                ${currentPlanConfig.enableWABlast && !jailed ? `<button onclick="toggleOptIn(${c.id})" class="text-[8px] ${c.optIn ? 'text-lime' : 'text-gray-500'} uppercase tracking-widest font-bold" title="Setuju terima promosi">${c.optIn ? '✓ Promo' : 'Promo?'}</button>` : ''}
                 ${currentPlanConfig.enableWABlast ? `<button onclick="toggleJail('${escapeHTML(c.phone)}')" class="text-[8px] ${jailed ? 'text-lime' : 'text-orange'} uppercase tracking-widest font-bold">${jailed ? 'Aktif' : 'Stop'}</button>` : ''}
                 <button onclick="deleteCustomer(${c.id})" class="text-[8px] text-gray-500 uppercase">Padam</button>
             </div>
@@ -744,6 +746,14 @@ window.deleteCustomer = async function (id) {
     refreshAllUI();
 };
 
+window.toggleOptIn = function (id) {
+    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('Pakej tidak menyokong fungsi ini.');
+    const v = CRMModule.toggleOptIn(id);
+    if (v === null) return;
+    KetickModal.toast(v ? 'Pelanggan setuju terima promosi' : 'Persetujuan promosi dibuang');
+    refreshAllUI();
+};
+
 window.toggleJail = function (phone) {
     if (!currentPlanConfig.enableWABlast) return KetickModal.alert('Pakej tidak menyokong fungsi ini.');
     const jailed = WABlastModule.toggleJail(phone);
@@ -845,7 +855,11 @@ function checkPosCustomer(fillName = true) {
     }
     const found = CRMModule.findByPhone(phone);
     if (found) {
-        if (fillName) { nameEl.value = found.name; posAutoName = found.name; }
+        if (fillName) {
+            nameEl.value = found.name;
+            posAutoName = found.name;
+            if ($('pos-optin')) $('pos-optin').checked = found.optIn === true;
+        }
         setPosCustomerStatus(nameEl.value.trim() === found.name ? 'found' : 'changed');
     } else {
         // Nombor bertukar selepas auto-isi -> buang nama pelanggan lama
@@ -859,6 +873,7 @@ function checkPosCustomer(fillName = true) {
 function resetPosCustomer() {
     $('pos-phone').value = '';
     $('pos-name').value = '';
+    if ($('pos-optin')) $('pos-optin').checked = false;
     posAutoName = '';
     setPosCustomerStatus(null);
 }
@@ -890,7 +905,7 @@ window.saveCustomerToCRM = function () {
     // Nama berbeza untuk no. telefon yang sama ditolak (tukar nama melalui Edit di tab CRM)
     const existing = CRMModule.findByPhone($('pos-phone').value);
     if (existing && existing.name !== $('pos-name').value.trim()) return rejectPosName(existing.name);
-    const res = CRMModule.saveCustomer($('pos-name').value, $('pos-phone').value, { updateName: false });
+    const res = CRMModule.saveCustomer($('pos-name').value, $('pos-phone').value, { updateName: false, optIn: $('pos-optin')?.checked });
     if (!res.success) return KetickModal.alert(res.msg);
     if (res.isNew) upgradeNoteCRM();
     posAutoName = res.customer.name;
@@ -982,7 +997,7 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
         if (name || phone) {
             customer = { id: null, name, phone: phone ? formatMyPhone(phone) : '' };
             if (name && phone) {
-                const crmResult = CRMModule.saveCustomer(name, phone, { updateName: false });
+                const crmResult = CRMModule.saveCustomer(name, phone, { updateName: false, optIn: $('pos-optin')?.checked });
                 if (!crmResult.success) return KetickModal.alert(crmResult.msg);
                 customer.id = crmResult.customer.id;
                 if (crmResult.isNew) upgradeNoteCRM();
@@ -1185,45 +1200,98 @@ window.generateEInvoiceJSON = function (billNo) {
     if (!res.success) KetickModal.alert(res.msg);
 };
 
-// ---------------- WA BLAST ----------------
-window.startWABlast = function () {
-    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('WA Blast dikunci.');
+// ---------------- WA BLAST (MOD BARISAN) ----------------
+// Satu pelanggan pada satu masa. Setiap "Hantar" ialah klik pengguna -> tiada popup disekat,
+// tiada automasi yang melanggar terma WhatsApp.
+function renderBlast() {
+    if (!currentPlanConfig.enableWABlast || !$('wablast-panel')) return;
+    $('blast-today').innerText = `Hari ini: ${WABlastModule.sentToday()}/${WABlastModule.getCap()}`;
+    const cur = WABlastModule.current();
+    const active = !!cur?.item;
+    $('blast-setup').classList.toggle('hidden', active);
+    $('blast-queue').classList.toggle('hidden', !active);
+
+    if (!active) {
+        if (cur && !cur.item) { // barisan habis
+            KetickModal.toast(`Barisan selesai: ${cur.q.sent} dihantar, ${cur.q.skipped} dilangkau`);
+            WABlastModule.clearQueue();
+        }
+        const seg = $('blast-segment');
+        if (!seg.options.length) seg.innerHTML = Object.entries(SEGMENTS).map(([k, v]) => `<option value="${k}">${escapeHTML(v)}</option>`).join('');
+        const kup = $('blast-kupon');
+        const prevKup = kup.value;
+        kup.innerHTML = '<option value="">Tiada kupon</option>' + KuponModule.getKupons().filter((k) => toNum(k.qty) > 0)
+            .map((k) => `<option value="${escapeHTML(k.code)}">Kupon: ${escapeHTML(k.code)}</option>`).join('');
+        kup.value = prevKup;
+        $('blast-cap').value = WABlastModule.getCap();
+        updateBlastPreview();
+        return;
+    }
+
+    const { q, item, text } = cur;
+    $('blast-progress').innerText = `${q.pos + 1} / ${q.items.length}`;
+    $('blast-counts').innerText = `✓${q.sent} · ⤼${q.skipped}`;
+    $('blast-bar').style.width = `${Math.round((q.pos / q.items.length) * 100)}%`;
+    $('blast-cur-name').innerText = item.name;
+    $('blast-cur-phone').innerText = item.phone;
+    $('blast-cur-text').innerText = text;
+}
+
+window.updateBlastPreview = function () {
+    const segment = $('blast-segment').value || 'all';
+    const sum = WABlastModule.targetSummary(segment);
+    $('blast-target-info').innerText =
+        `${sum.targets} pelanggan layak dalam segmen ini. Hanya pelanggan yang pernah beli atau setuju terima promosi dihantar` +
+        (sum.stopped ? ` (${sum.stopped} STOP dikecualikan).` : '.');
     const msg = $('blast-msg').value.trim();
-    if (!msg) return KetickModal.alert('Isi mesej terlebih dahulu.');
-    const queue = WABlastModule.generateBlastLinks(msg);
-    if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif untuk dihantar.');
-    $('blast-status-display').innerHTML = queue.map((q, i) =>
-        `<a href="${escapeHTML(q.link)}" target="_blank" rel="noopener" onclick="this.classList.add('opacity-30')" class="block bg-indigo p-2 rounded-lg text-[10px] mt-1 text-snow text-center">HANTAR ${i + 1}: ${escapeHTML(q.name)}</a>`
-    ).join('');
-    KetickModal.toast(`${queue.length} pautan dijana`);
+    const pv = $('blast-preview');
+    pv.classList.toggle('hidden', !msg);
+    if (msg) {
+        pv.innerText = 'Contoh: ' + WABlastModule.previewText(msg, { name: 'Aminah', kedai: SettingsModule.getBizInfo().name, kupon: $('blast-kupon').value });
+    }
 };
 
-let turboRunning = false;
-window.startTurboBlast = async function () {
-    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('WA Turbo dikunci.');
-    if (turboRunning) { turboRunning = false; return KetickModal.toast('Turbo dihentikan', 'error'); }
-    const msg = $('blast-msg').value.trim();
-    if (!msg) return KetickModal.alert('Isi mesej terlebih dahulu.');
-    const delay = Math.max(10, parseInt($('blast-delay').value, 10) || 30); // min 10s elak nombor diban
-    const queue = WABlastModule.generateTurboLinks(msg);
-    if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif.');
-    if (!(await KetickModal.confirm(`Mula Turbo Blast untuk ${queue.length} orang (selang ${delay}s)? Pastikan extension aktif & popup dibenarkan.\nTekan TURBO sekali lagi untuk henti.`))) return;
+window.saveBlastCap = function () {
+    $('blast-cap').value = WABlastModule.setCap($('blast-cap').value);
+    renderBlast();
+};
 
-    // Browser hanya benarkan window.open semasa klik pengguna. Jadi tab dibuka SEKALI
-    // di sini, dan mesej seterusnya hanya tukar alamat tab yang sama (tak disekat popup).
-    const w = window.open(queue[0].link, 'ketick_wa');
-    if (!w) return KetickModal.alert('Popup disekat browser. Benarkan popup untuk laman ini.');
+window.startBlastQueue = async function () {
+    if (!currentPlanConfig.enableWABlast) return KetickModal.alert('WA Blast dikunci.');
+    const message = $('blast-msg').value.trim();
+    if (!message) return KetickModal.alert('Isi mesej terlebih dahulu.');
+    const kupon = $('blast-kupon').value;
+    if (message.includes('[KUPON]') && !kupon) return KetickModal.alert('Mesej guna [KUPON]. Sila pilih kupon.');
+    const segment = $('blast-segment').value || 'all';
+    const count = WABlastModule.getTargets(segment).length;
+    if (!count) return KetickModal.alert('Tiada pelanggan layak dalam segmen ini.');
+    const left = WABlastModule.remainingToday();
+    if (!(await KetickModal.confirm(`Mula barisan untuk ${count} pelanggan?\nBaki had hari ini: ${left}. Selebihnya boleh disambung esok.`))) return;
+    WABlastModule.createQueue({ message, segment, kupon, kedai: SettingsModule.getBizInfo().name });
+    renderBlast();
+};
 
-    turboRunning = true;
-    const status = $('blast-status-display');
-    for (let i = 0; i < queue.length && turboRunning; i++) {
-        if (w.closed) { turboRunning = false; break; }
-        status.innerText = `Menghantar ${i + 1}/${queue.length}: ${queue[i].name}`;
-        if (i > 0) w.location.href = queue[i].link;
-        if (i < queue.length - 1) await new Promise((r) => setTimeout(r, delay * 1000));
-    }
-    status.innerText = turboRunning ? `Selesai: ${queue.length} mesej` : 'Dihentikan';
-    turboRunning = false;
+window.blastSend = function () {
+    const r = WABlastModule.send();
+    if (r.blocked) return KetickModal.alert(`Had ${WABlastModule.getCap()} mesej sehari dicapai. Sambung esok untuk lindungi nombor anda.`);
+    if (r.link) window.open(r.link, '_blank', 'noopener');
+    renderBlast();
+};
+
+window.blastSkip = function () { WABlastModule.skip(); renderBlast(); };
+
+window.blastStop = async function () {
+    const cur = WABlastModule.current();
+    if (!cur?.item) return;
+    if (!(await KetickModal.confirm(`Tanda ${cur.item.name} sebagai STOP? Pelanggan ini tidak akan menerima blast lagi.`))) return;
+    WABlastModule.stopCurrent();
+    refreshAllUI();
+};
+
+window.blastEnd = async function () {
+    if (!(await KetickModal.confirm('Tamatkan barisan ini? Pelanggan yang belum dihantar akan dibuang dari barisan.'))) return;
+    WABlastModule.clearQueue();
+    renderBlast();
 };
 
 // ---------------- BORANG INVENTORI ----------------

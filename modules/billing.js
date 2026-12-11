@@ -1,4 +1,5 @@
 import { toNum, money, formatDateTime } from './utils.js';
+import { SettingsModule } from './settings.js';
 
 const TITLES = { RECEIPT: 'RESIT', INVOICE: 'INVOIS', QUOTATION: 'SEBUT HARGA' };
 
@@ -131,6 +132,8 @@ export const BillingModule = {
             doc.setFontSize(8);
             doc.setFont('helvetica', 'italic');
             doc.text(String(bizInfo?.footer || 'Terima kasih. Sila datang lagi!'), W / 2, H - 14, { align: 'center' });
+            const phoneNote = SettingsModule.savePhoneNote(bizInfo);
+            if (phoneNote) { doc.setFontSize(7); doc.text(phoneNote, W / 2, H - 19, { align: 'center' }); doc.setFontSize(8); }
             if (planConfig?.hasWatermark) doc.text('Dijana oleh KETICK4MICRO', W / 2, H - 9, { align: 'center' });
 
             const fileName = `${type}_${trx.billNo}.pdf`;

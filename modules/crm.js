@@ -27,7 +27,8 @@ export const CRMModule = {
     // opts.updateName = false: jika no. telefon sudah wujud, nama dalam CRM TIDAK ditukar
     // (elak typo di POS / import menimpa nama pelanggan secara senyap)
     saveCustomer(name, phone, opts = {}) {
-        const { updateName = true } = opts;
+        // opts.optIn = true: pelanggan setuju terima promosi (tidak pernah ditukar ke false di sini)
+        const { updateName = true, optIn = false } = opts;
         const cleanName = String(name || '').trim();
         const formattedPhone = formatMyPhone(phone);
         if (!cleanName) return { success: false, msg: 'Nama pelanggan wajib diisi.' };
@@ -36,6 +37,10 @@ export const CRMModule = {
         const customers = CRMModule.getCustomers();
         const existing = customers.find((c) => c.phone === formattedPhone);
         if (existing) {
+            if (optIn && existing.optIn !== true) {
+                existing.optIn = true;
+                CRMModule.saveCustomers(customers);
+            }
             if (!updateName || existing.name === cleanName) {
                 return { success: true, customer: existing, isNew: false, msg: 'Pelanggan sedia ada.' };
             }
@@ -44,7 +49,7 @@ export const CRMModule = {
             return { success: true, customer: existing, isNew: false, msg: 'Data pelanggan dikemaskini.' };
         }
 
-        const newCust = { id: uid(), name: cleanName, phone: formattedPhone, points: 0, createdAt: new Date().toISOString() };
+        const newCust = { id: uid(), name: cleanName, phone: formattedPhone, points: 0, optIn: !!optIn, createdAt: new Date().toISOString() };
         customers.push(newCust);
         CRMModule.saveCustomers(customers);
         return { success: true, customer: newCust, isNew: true, msg: 'Berjaya daftar.' };
@@ -70,6 +75,16 @@ export const CRMModule = {
             }
         }
         return { success: true };
+    },
+
+    // Togol persetujuan terima promosi WA. Pulangkan nilai baru.
+    toggleOptIn(id) {
+        const c = CRMModule.getCustomers();
+        const x = c.find((v) => v.id === id);
+        if (!x) return null;
+        x.optIn = x.optIn !== true;
+        CRMModule.saveCustomers(c);
+        return x.optIn;
     },
 
     // Nota: status opt-out (jail) sengaja TIDAK dibuang bila pelanggan dipadam,
