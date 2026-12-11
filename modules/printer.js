@@ -1,6 +1,7 @@
 // Cetakan resit terma Bluetooth (ESC/POS) melalui Web Bluetooth.
 // Sokongan: Chrome Android / Desktop. TIDAK disokong di iPhone (Safari).
 import { toNum, money, formatDateTime } from './utils.js';
+import { SettingsModule } from './settings.js';
 
 // Servis BLE yang biasa digunakan pencetak terma murah (58mm/80mm)
 const SERVICES = [
@@ -86,6 +87,8 @@ export const PrinterModule = {
         hr();
         push(CMD.center);
         line(biz?.footer || 'Terima kasih!');
+        const note = SettingsModule.savePhoneNote(biz);
+        if (note) line(note);
         push(CMD.feed(4)); push(CMD.cut);
         return new Uint8Array(out);
     },

@@ -26,6 +26,14 @@ const FIELD_MAP = {
 };
 
 export const SettingsModule = {
+    // Nota "simpan nombor kami" di resit: pelanggan yang simpan nombor kedai kurang
+    // berkemungkinan report mesej WA sebagai spam. Kosong jika no. telefon belum diisi.
+    savePhoneNote(biz = SettingsModule.getBizInfo()) {
+        const phone = String(biz?.phone || '').trim();
+        if (!phone || phone === DEFAULTS.phone) return '';
+        return `Simpan no. kami ${phone} untuk info & promosi.`;
+    },
+
     getBizInfo() {
         const info = { ...DEFAULTS, ...Storage.get(BIZ_KEY, {}) };
         // Logo lama via.placeholder.com dah mati

@@ -127,7 +127,7 @@
         <div id="tab-pos" class="tab-content fade-in-up">
             <div class="flex flex-col gap-4">
                 <div class="glass-panel p-4 rounded-xl relative overflow-hidden">
-                    <div class="absolute top-0 right-0 bg-fluxPurple/20 text-fluxPurple border border-fluxPurple/30 text-[8px] px-2 py-1 rounded-bl-lg font-bold uppercase">Wajib Isi</div>
+                    <div class="absolute top-0 right-0 bg-white/10 text-gray-400 border border-white/10 text-[8px] px-2 py-1 rounded-bl-lg font-bold uppercase">Pilihan</div>
                     <div class="flex items-center gap-2 mb-3">
                         <p class="text-[10px] opacity-70 font-bold uppercase tracking-widest text-gray-400">Data Pelanggan</p>
                         <span id="pos-cust-status" class="hidden" role="status" aria-live="polite"></span>
@@ -137,6 +137,9 @@
                         <button onclick="searchCustomer()" class="glass-input hover:bg-white/10 text-white px-3 rounded-lg text-xs font-bold w-[40%]">CARI 🔍</button>
                     </div>
                     <input type="text" id="pos-name" placeholder="Nama Pelanggan" autocomplete="off" class="glass-input p-3 rounded-lg w-full text-xs" oninput="onPosNameInput()">
+                    <label class="flex items-center gap-2 mt-2 text-[10px] text-gray-400 cursor-pointer">
+                        <input type="checkbox" id="pos-optin" class="accent-current"> Pelanggan setuju terima promosi WhatsApp
+                    </label>
                     <button id="pos-save-crm" onclick="saveCustomerToCRM()" class="hidden w-full mt-2 bg-lime/10 border border-lime/40 text-lime hover:bg-lime/20 py-2 rounded-lg text-[10px] font-bold uppercase tracking-widest">💾 Simpan ke CRM</button>
                 </div>
 
@@ -203,17 +206,50 @@
         <!-- CRM -->
         <div id="tab-crm" class="tab-content fade-in-up hidden">
             <div id="wablast-panel" class="glass-panel p-5 rounded-xl mb-4">
-                <h2 class="text-xs font-bold mb-3 text-fluxCyan uppercase tracking-widest">Pusat Operasi WA Blast</h2>
-                <textarea id="blast-msg" placeholder="Mesej anda... Guna [NAMA] untuk nama pelanggan" class="glass-input p-3 rounded-lg w-full text-xs h-24 mb-3"></textarea>
-                <div class="flex gap-2 mb-4 items-center">
-                    <label class="w-1/3 relative">
-                        <input type="number" id="blast-delay" value="30" min="10" class="glass-input p-3 rounded-lg w-full text-xs text-center font-mono" aria-label="Selang saat">
-                        <span class="absolute right-2 top-3 text-[9px] text-gray-500">saat</span>
-                    </label>
-                    <button onclick="startWABlast()" class="bg-fluxCyan text-black w-1/3 rounded-lg text-[10px] font-bold py-3">🚀 SEMI</button>
-                    <button onclick="startTurboBlast()" class="bg-orange text-snow w-1/3 rounded-lg text-[10px] font-bold py-3">🔥 TURBO</button>
+                <div class="flex justify-between items-center mb-3">
+                    <h2 class="text-xs font-bold text-fluxCyan uppercase tracking-widest">WA Blast · Mod Barisan</h2>
+                    <span id="blast-today" class="text-[9px] text-gray-500 font-mono"></span>
                 </div>
-                <div id="blast-status-display" class="text-center text-[10px] text-gray-300 font-mono max-h-60 overflow-y-auto"></div>
+
+                <!-- Sediakan barisan -->
+                <div id="blast-setup" class="space-y-2">
+                    <div class="grid grid-cols-2 gap-2">
+                        <select id="blast-segment" onchange="updateBlastPreview()" class="glass-input p-3 rounded-lg text-xs" aria-label="Segmen pelanggan"></select>
+                        <select id="blast-kupon" onchange="updateBlastPreview()" class="glass-input p-3 rounded-lg text-xs" aria-label="Kupon untuk [KUPON]"></select>
+                    </div>
+                    <textarea id="blast-msg" oninput="updateBlastPreview()" placeholder="Salam [NAMA], terima kasih kerana membeli di [KEDAI]. Guna kod [KUPON] untuk diskaun minggu ini." class="glass-input p-3 rounded-lg w-full text-xs h-24"></textarea>
+                    <p class="text-[9px] text-gray-500">Pembolehubah: [NAMA] [KEDAI] [KUPON]. "Balas STOP untuk berhenti" ditambah automatik.</p>
+                    <div id="blast-preview" class="text-[10px] text-gray-400 bg-white/5 rounded-lg p-3 whitespace-pre-wrap hidden"></div>
+                    <div class="flex gap-2 items-center">
+                        <label class="text-[9px] text-gray-400 w-1/2">Had sehari
+                            <input type="number" id="blast-cap" min="10" max="200" onchange="saveBlastCap()" class="glass-input p-2 rounded-lg w-full text-xs text-center font-mono mt-1">
+                        </label>
+                        <button onclick="startBlastQueue()" class="bg-fluxCyan text-black w-1/2 rounded-lg text-[10px] font-bold py-3 self-end">▶ MULA BARISAN</button>
+                    </div>
+                    <p id="blast-target-info" class="text-[9px] text-gray-500"></p>
+                </div>
+
+                <!-- Barisan aktif -->
+                <div id="blast-queue" class="hidden space-y-3">
+                    <div class="flex justify-between text-[10px] text-gray-400 font-mono">
+                        <span id="blast-progress"></span><span id="blast-counts"></span>
+                    </div>
+                    <div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden"><div id="blast-bar" class="h-full bg-fluxCyan transition-all" style="width:0%"></div></div>
+                    <div class="bg-white/5 rounded-lg p-3">
+                        <div class="flex justify-between items-baseline mb-1">
+                            <b id="blast-cur-name" class="text-xs text-white truncate"></b>
+                            <span id="blast-cur-phone" class="text-[10px] text-primary font-mono"></span>
+                        </div>
+                        <div id="blast-cur-text" class="text-[10px] text-gray-400 whitespace-pre-wrap max-h-32 overflow-y-auto"></div>
+                    </div>
+                    <button onclick="blastSend()" class="w-full bg-lime text-black rounded-lg text-xs font-bold py-3">📤 HANTAR &amp; SETERUSNYA</button>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button onclick="blastSkip()" class="glass-input py-2 rounded-lg text-[10px] font-bold">Langkau</button>
+                        <button onclick="blastStop()" class="glass-input py-2 rounded-lg text-[10px] font-bold text-orange">Tanda STOP</button>
+                        <button onclick="blastEnd()" class="glass-input py-2 rounded-lg text-[10px] font-bold text-gray-400">Tamat</button>
+                    </div>
+                    <p class="text-[9px] text-gray-500 text-center">Kemajuan disimpan. Boleh sambung bila-bila masa.</p>
+                </div>
             </div>
 
             <div id="crm-tools" class="glass-panel p-4 rounded-xl mb-4 space-y-2">
