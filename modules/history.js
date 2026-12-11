@@ -23,6 +23,15 @@ export const HistoryModule = {
         return Storage.set(KEY, history);
     },
 
+    // Kemaskini sebahagian medan rekod sedia ada (cth: tanda sebut harga sudah ditukar ke invois)
+    updateTransaction(billNo, patch) {
+        const history = Storage.get(KEY, []);
+        const idx = history.findIndex((h) => String(h.billNo) === String(billNo));
+        if (idx < 0) return false;
+        history[idx] = { ...history[idx], ...patch };
+        return Storage.set(KEY, history);
+    },
+
     // Ringkasan bulanan — JUALAN (RESIT) sahaja. Dulu sebut harga & invois turut dikira.
     getMonthlySummary() {
         const summary = {};
@@ -77,12 +86,14 @@ export const HistoryModule = {
         html += shown.map((h) => {
             const itemCount = (h.items || []).reduce((s, i) => s + (i.qty || 1), 0);
             const type = h.type || 'RECEIPT';
+            const link = h.convertedTo ? ` → #${escapeHTML(h.convertedTo)}` : h.sourceBillNo ? ` (dari #${escapeHTML(h.sourceBillNo)})` : '';
             return `
             <div class="glass-panel p-4 rounded-3xl mb-3">
                 <div class="flex justify-between items-center border-b border-white/10 pb-3 mb-2">
                     <div>
                         <span class="text-xs font-bold text-white">#${escapeHTML(h.billNo)}</span>
                         <span class="text-[8px] bg-white/10 ${typeColor[type] || 'text-white'} px-2 py-0.5 rounded-full ml-2 font-bold">${escapeHTML(type)}</span>
+                        ${link ? `<span class="text-[8px] text-gray-400 font-mono">${link}</span>` : ''}
                     </div>
                     <span class="text-sm font-bold text-indigo font-mono">RM ${money(h.total)}</span>
                 </div>

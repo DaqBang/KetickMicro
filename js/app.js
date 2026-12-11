@@ -22,7 +22,8 @@ import { WABlastModule } from '../modules/wablast.js';
 import { PrinterModule } from '../modules/printer.js';
 import { LHDNModule, EXPENSE_CATEGORIES } from '../modules/lhdn.js';
 import { PlanManager } from '../modules/plan-manager.js';
-import { escapeHTML, money, toNum, round2, formatDateTime, safeImg, PLACEHOLDER_IMG } from '../modules/utils.js';
+import { DocumentsModule } from '../modules/documents.js';
+import { escapeHTML, money, toNum, round2, formatDateTime, safeImg, isValidMyPhone, PLACEHOLDER_IMG } from '../modules/utils.js';
 
 const PLANS = { BASIC: BasicPlan, PRO: ProPlan, PREMIUM: Premium, LEGEND: LegendPlan };
 let currentPlanConfig = BasicPlan;
@@ -501,6 +502,7 @@ function refreshAllUI() {
     InventoryModule.renderList('inventory-list');
     POSModule.renderPOSSelect('pos-select-list');
     POSModule.renderCart('cart-items', 'total-price');
+    DocumentsModule.render('doc-list');
     DashboardModule.render('dashboard-container', currentPlanConfig);
     HistoryModule.render('history-list', currentPlanConfig, $('history-search')?.value);
     renderCRM();
@@ -741,20 +743,6 @@ window.deleteCustomer = async function (id) {
     refreshAllUI();
 };
 
-window.searchCustomer = async function () {
-    const phone = $('pos-phone').value.trim();
-    if (!phone) return KetickModal.alert('Sila masukkan no telefon.');
-    const found = CRMModule.findByPhone(phone);
-    if (found) {
-        $('pos-name').value = found.name;
-        KetickModal.toast(`Ditemui: ${found.name}`);
-    } else {
-        $('pos-name').value = '';
-        $('pos-name').focus();
-        KetickModal.toast('Pelanggan baru. Sila taip nama.', 'error');
-    }
-};
-
 window.toggleJail = function (phone) {
     if (!currentPlanConfig.enableWABlast) return KetickModal.alert('Pakej tidak menyokong fungsi ini.');
     const jailed = WABlastModule.toggleJail(phone);
@@ -790,6 +778,99 @@ window.importExcelContacts = async function (input) {
     if (!result.success) return KetickModal.alert(result.msg);
     KetickModal.toast(`Berjaya import ${result.count} pelanggan!`);
     refreshAllUI();
+};
+
+// ---------------- POS: DATA PELANGGAN ----------------
+// No. telefon disemak dengan CRM semasa ditaip. Pelanggan baru boleh terus
+// disimpan ke CRM dengan butang "Simpan ke CRM" (tak perlu tunggu transaksi).
+let posAutoName = '';   // nama yang diisi automatik dari CRM (dibuang jika no. telefon berubah)
+let phoneTimer = null;
+
+const CUST_STATUS = {
+    found: ['✓ Dalam CRM', 'text-lime border-lime/40 bg-lime/10'],
+    changed: ['Nama berbeza dari CRM', 'text-fluxCyan border-fluxCyan/40 bg-fluxCyan/10'],
+    new: ['Pelanggan baru', 'text-orange border-orange/40 bg-orange/10']
+};
+
+function setPosCustomerStatus(state) {
+    const badge = $('pos-cust-status');
+    const btn = $('pos-save-crm');
+    if (!badge || !btn) return;
+    if (!CUST_STATUS[state]) {
+        badge.classList.add('hidden');
+        btn.classList.add('hidden');
+        return;
+    }
+    const [text, cls] = CUST_STATUS[state];
+    badge.className = `text-[8px] font-bold px-2 py-0.5 rounded-full border ${cls}`;
+    badge.innerText = text;
+    btn.innerText = state === 'changed' ? '💾 Kemaskini Nama di CRM' : '💾 Simpan ke CRM';
+    btn.classList.toggle('hidden', state === 'found');
+}
+
+// Semak input semasa dengan CRM. fillName = isi nama bila pelanggan dijumpai.
+function checkPosCustomer(fillName = true) {
+    const phone = $('pos-phone').value.trim();
+    const nameEl = $('pos-name');
+    if (!isValidMyPhone(phone)) {
+        setPosCustomerStatus(null);
+        return null;
+    }
+    const found = CRMModule.findByPhone(phone);
+    if (found) {
+        if (fillName) { nameEl.value = found.name; posAutoName = found.name; }
+        setPosCustomerStatus(nameEl.value.trim() === found.name ? 'found' : 'changed');
+    } else {
+        // Nombor bertukar selepas auto-isi -> buang nama pelanggan lama
+        if (posAutoName && nameEl.value === posAutoName) nameEl.value = '';
+        posAutoName = '';
+        setPosCustomerStatus('new');
+    }
+    return found;
+}
+
+function resetPosCustomer() {
+    $('pos-phone').value = '';
+    $('pos-name').value = '';
+    posAutoName = '';
+    setPosCustomerStatus(null);
+}
+
+window.onPosPhoneInput = function () {
+    clearTimeout(phoneTimer);
+    phoneTimer = setTimeout(() => checkPosCustomer(true), 300);
+};
+
+window.onPosNameInput = function () {
+    if ($('pos-phone').value.trim()) checkPosCustomer(false);
+};
+
+window.searchCustomer = function () {
+    const phone = $('pos-phone').value.trim();
+    if (!phone) return KetickModal.alert('Sila masukkan no telefon.');
+    if (!isValidMyPhone(phone)) return KetickModal.alert('No. telefon tidak sah. Contoh: 0123456789');
+    clearTimeout(phoneTimer);
+    const found = checkPosCustomer(true);
+    if (found) {
+        KetickModal.toast(`Ditemui: ${found.name}`);
+    } else {
+        $('pos-name').focus();
+        KetickModal.toast('Pelanggan baru. Taip nama & tekan Simpan ke CRM.', 'error');
+    }
+};
+
+window.saveCustomerToCRM = function () {
+    if (!currentPlanConfig.enableCRM) {
+        return KetickModal.alert(`Pakej ${currentPlanConfig.planName} tidak menyokong CRM. Naik taraf untuk simpan pelanggan.`);
+    }
+    const res = CRMModule.saveCustomer($('pos-name').value, $('pos-phone').value);
+    if (!res.success) return KetickModal.alert(res.msg);
+    posAutoName = res.customer.name;
+    checkPosCustomer(false);
+    renderCRM();
+    SyncModule.uploadData();
+    AudioEngine.playSuccess();
+    KetickModal.toast(res.isNew ? `${res.customer.name} disimpan ke CRM` : 'Nama pelanggan dikemaskini');
 };
 
 // ---------------- BUKU 555 ----------------
@@ -911,9 +992,9 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
         }
 
         POSModule.clearCart();
-        $('pos-phone').value = '';
-        $('pos-name').value = '';
+        resetPosCustomer();
         $('pos-kupon').value = '';
+        DocumentsModule.activeType = type; // tunjuk dokumen yang baru dibuat dalam senarai
         refreshAllUI();
         SyncModule.uploadData();
         AudioEngine.playSuccess();
@@ -937,6 +1018,73 @@ window.reprintBill = function (billNo) {
     const trx = HistoryModule.getByBillNo(billNo);
     if (!trx) return KetickModal.alert('Rekod tidak dijumpai.');
     BillingModule.generatePDF(trx, SettingsModule.getBizInfo(), currentPlanConfig);
+};
+
+// ---------------- DOKUMEN JUALAN (Sebut Harga -> Invois -> Resit) ----------------
+window.switchDocTab = function (type) {
+    DocumentsModule.activeType = type;
+    DocumentsModule.render('doc-list');
+};
+
+// Modal pilih cara bayaran semasa tukar Invois -> Resit. Pulang null jika batal.
+function pickPaymentMethod(trx) {
+    return new Promise((resolve) => {
+        const modal = $('pay-modal');
+        const sel = $('pay-modal-method');
+        $('pay-modal-msg').innerText = `Invois #${trx.billNo} · RM ${money(trx.total)}\n${trx.customer?.name || 'Walk-in'}`;
+        sel.value = ['TUNAI', 'QR PAY', 'TRANSFER'].includes(trx.paymentMethod) ? trx.paymentMethod : 'TUNAI';
+        modal.classList.remove('hidden');
+        setTimeout(() => sel.focus(), 50);
+
+        const done = (value) => {
+            modal.classList.add('hidden');
+            document.removeEventListener('keydown', onKey);
+            resolve(value);
+        };
+        const onKey = (e) => { if (e.key === 'Escape') done(null); };
+        document.addEventListener('keydown', onKey);
+        $('pay-modal-ok').onclick = () => done(sel.value);
+        $('pay-modal-cancel').onclick = () => done(null);
+    });
+}
+
+let isConverting = false; // elak tekan dua kali -> dokumen berganda
+window.convertDocument = async function (billNo) {
+    if (isConverting) return;
+    const src = HistoryModule.getByBillNo(billNo);
+    if (!src) return KetickModal.alert('Dokumen tidak dijumpai.');
+    if (src.convertedTo) return KetickModal.alert(`Dokumen ini sudah ditukar ke #${src.convertedTo}.`);
+
+    const type = src.type || 'RECEIPT';
+    let paymentMethod = null;
+    if (type === 'QUOTATION') {
+        const msg = DocumentsModule.isQuoteExpired(src)
+            ? `Sebut Harga #${src.billNo} sudah melebihi 14 hari. Harga mungkin sudah berubah.\n\nTeruskan tukar ke Invois?`
+            : `Tukar Sebut Harga #${src.billNo} (RM ${money(src.total)}) kepada Invois?`;
+        if (!(await KetickModal.confirm(msg))) return;
+    } else if (type === 'INVOICE') {
+        paymentMethod = await pickPaymentMethod(src);
+        if (!paymentMethod) return;
+    } else {
+        return;
+    }
+
+    isConverting = true;
+    try {
+        const res = DocumentsModule.convert(billNo, { paymentMethod });
+        if (!res.success) {
+            AudioEngine.playError();
+            return KetickModal.alert(res.msg);
+        }
+        BillingModule.generatePDF(res.trx, SettingsModule.getBizInfo(), currentPlanConfig);
+        DocumentsModule.activeType = res.trx.type;
+        refreshAllUI();
+        SyncModule.uploadData();
+        AudioEngine.playSuccess();
+        KetickModal.toast(`${DocumentsModule.label(res.trx.type)} #${res.trx.billNo} dicipta`);
+    } finally {
+        isConverting = false;
+    }
 };
 
 // ---------------- SEJARAH ----------------
