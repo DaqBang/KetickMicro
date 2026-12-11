@@ -128,12 +128,16 @@
             <div class="flex flex-col gap-4">
                 <div class="glass-panel p-4 rounded-xl relative overflow-hidden">
                     <div class="absolute top-0 right-0 bg-fluxPurple/20 text-fluxPurple border border-fluxPurple/30 text-[8px] px-2 py-1 rounded-bl-lg font-bold uppercase">Wajib Isi</div>
-                    <p class="text-[10px] opacity-70 font-bold mb-3 uppercase tracking-widest text-gray-400">Data Pelanggan</p>
+                    <div class="flex items-center gap-2 mb-3">
+                        <p class="text-[10px] opacity-70 font-bold uppercase tracking-widest text-gray-400">Data Pelanggan</p>
+                        <span id="pos-cust-status" class="hidden" role="status" aria-live="polite"></span>
+                    </div>
                     <div class="flex gap-2 mb-3">
-                        <input type="tel" inputmode="tel" id="pos-phone" placeholder="No. Tel (cth: 0123456789)" class="glass-input p-3 rounded-lg w-[60%] text-xs font-mono" onkeydown="if(event.key==='Enter') searchCustomer()">
+                        <input type="tel" inputmode="tel" id="pos-phone" placeholder="No. Tel (cth: 0123456789)" class="glass-input p-3 rounded-lg w-[60%] text-xs font-mono" oninput="onPosPhoneInput()" onkeydown="if(event.key==='Enter') searchCustomer()">
                         <button onclick="searchCustomer()" class="glass-input hover:bg-white/10 text-white px-3 rounded-lg text-xs font-bold w-[40%]">CARI 🔍</button>
                     </div>
-                    <input type="text" id="pos-name" placeholder="Nama Pelanggan" autocomplete="off" class="glass-input p-3 rounded-lg w-full text-xs">
+                    <input type="text" id="pos-name" placeholder="Nama Pelanggan" autocomplete="off" class="glass-input p-3 rounded-lg w-full text-xs" oninput="onPosNameInput()">
+                    <button id="pos-save-crm" onclick="saveCustomerToCRM()" class="hidden w-full mt-2 bg-lime/10 border border-lime/40 text-lime hover:bg-lime/20 py-2 rounded-lg text-[10px] font-bold uppercase tracking-widest">💾 Simpan ke CRM</button>
                 </div>
 
                 <div class="w-full">
@@ -178,6 +182,20 @@
                         </div>
                         <button onclick="cancelBill()" class="w-full text-[10px] opacity-50 py-3 mt-1 hover:text-orange transition text-gray-400 uppercase tracking-widest font-bold">Batalkan Proses</button>
                     </div>
+                </div>
+
+                <!-- DOKUMEN JUALAN: Sebut Harga -> Invois -> Resit -->
+                <div class="glass-panel p-4 rounded-xl">
+                    <div class="flex justify-between items-center mb-3">
+                        <h2 class="text-[10px] font-bold uppercase tracking-widest text-gray-400">Dokumen Jualan</h2>
+                        <span class="text-[8px] text-gray-500 font-mono">SH → INV → RESIT</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1 mb-3" role="tablist">
+                        <button id="doc-tab-QUOTATION" onclick="switchDocTab('QUOTATION')" class="glass-input py-2 rounded-lg text-[9px] font-bold uppercase text-gray-400" role="tab">Sebut Harga <span id="doc-count-QUOTATION" class="font-mono opacity-70"></span></button>
+                        <button id="doc-tab-INVOICE" onclick="switchDocTab('INVOICE')" class="glass-input py-2 rounded-lg text-[9px] font-bold uppercase text-gray-400" role="tab">Invois <span id="doc-count-INVOICE" class="font-mono opacity-70"></span></button>
+                        <button id="doc-tab-RECEIPT" onclick="switchDocTab('RECEIPT')" class="glass-input py-2 rounded-lg text-[9px] font-bold uppercase text-gray-400" role="tab">Resit <span id="doc-count-RECEIPT" class="font-mono opacity-70"></span></button>
+                    </div>
+                    <div id="doc-list" class="space-y-2 max-h-[45vh] overflow-y-auto no-scrollbar"></div>
                 </div>
             </div>
         </div>
@@ -379,6 +397,24 @@
                 <button onclick="contactSupport()" class="glass-input py-3 rounded-lg text-[10px] font-bold uppercase">💬 Hubungi Admin</button>
             </div>
             <p class="text-[9px] text-gray-500 text-center mt-4"><a href="terma.html" class="underline">Terma &amp; Syarat</a> · <a href="privasi.html" class="underline">Polisi Privasi</a></p>
+        </div>
+    </div>
+
+    <!-- ============ MODAL: INVOIS -> RESIT (pilih cara bayaran) ============ -->
+    <div id="pay-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-[9998] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pay-modal-title">
+        <div class="glass-panel border-fluxCyan/50 rounded-xl p-6 max-w-sm w-full text-center">
+            <h3 id="pay-modal-title" class="text-sm font-bold text-white mb-2">Tukar Invois ke Resit</h3>
+            <p id="pay-modal-msg" class="text-xs text-gray-300 mb-4 whitespace-pre-line"></p>
+            <label for="pay-modal-method" class="block text-left text-[10px] text-gray-400 uppercase tracking-widest font-bold mb-1">Cara Bayaran</label>
+            <select id="pay-modal-method" class="glass-input p-3 rounded-lg w-full text-xs font-bold text-white mb-4">
+                <option value="TUNAI" class="bg-darkBg">💵 TUNAI</option>
+                <option value="QR PAY" class="bg-darkBg">📱 QR PAY / E-WALLET</option>
+                <option value="TRANSFER" class="bg-darkBg">🏦 ONLINE TRANSFER</option>
+            </select>
+            <div class="flex gap-2 justify-center">
+                <button id="pay-modal-cancel" class="flex-1 py-3 rounded-lg font-bold text-[10px] glass-input">Batal</button>
+                <button id="pay-modal-ok" class="flex-1 py-3 rounded-lg font-bold text-[10px] bg-fluxCyan text-black">Jana Resit</button>
+            </div>
         </div>
     </div>
 

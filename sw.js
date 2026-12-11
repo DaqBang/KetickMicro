@@ -1,5 +1,5 @@
 // Naikkan versi setiap kali deploy supaya cache lama dibuang
-const CACHE_NAME = 'ketick-pwa-v32';
+const CACHE_NAME = 'ketick-pwa-v33';
 
 // Fail app (precache) — supaya app boleh buka OFFLINE sepenuhnya
 const APP_SHELL = [
@@ -26,6 +26,7 @@ const APP_SHELL = [
     './modules/dashboard.js',
     './modules/sync.js',
     './modules/history.js',
+    './modules/documents.js',
     './modules/crm.js',
     './modules/kupon.js',
     './modules/buku555.js',
