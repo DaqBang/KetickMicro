@@ -195,6 +195,6 @@ export const SyncModule = {
         if (!el) return;
         el.innerText = status;
         el.classList.toggle('animate-pulse', SyncModule.isSyncing);
-        el.classList.toggle('text-yellow-500', SyncModule.isSyncing);
+        el.classList.toggle('text-amber-700', SyncModule.isSyncing);
     }
 };

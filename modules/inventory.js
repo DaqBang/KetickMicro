@@ -97,7 +97,7 @@ export const InventoryModule = {
                 <div class="text-right flex flex-col items-end gap-2">
                     <div class="text-[10px] font-bold font-mono ${p.qty > 5 ? 'text-gray-400' : 'text-orange bg-orange/10 px-2 py-0.5 rounded'}">${p.qty} unit</div>
                     <div class="flex gap-2">
-                        <button onclick="window.editInventory(${p.id})" class="text-[8px] bg-[#2A2A2A] text-white px-3 py-1 rounded hover:bg-[#333] transition uppercase tracking-widest">Edit</button>
+                        <button onclick="window.editInventory(${p.id})" class="text-[8px] bg-white/10 text-white px-3 py-1 rounded hover:bg-white/20 transition uppercase tracking-widest">Edit</button>
                         <button onclick="window.deleteInventoryProduct(${p.id})" class="text-[8px] text-orange hover:text-red-500 transition uppercase tracking-widest px-2 py-1">Padam</button>
                     </div>
                 </div>

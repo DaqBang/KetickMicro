@@ -145,7 +145,7 @@ window.KetickModal = {
         const container = $('toast-container');
         if (!container) return;
         const el = document.createElement('div');
-        const bg = type === 'success' ? 'bg-lime text-black border-lime' : 'bg-orange text-white border-orange';
+        const bg = type === 'success' ? 'bg-lime text-black border-lime' : 'bg-orange text-snow border-orange';
         el.className = `${bg} border border-opacity-50 px-4 py-3 rounded-xl text-[10px] font-bold font-mono shadow-2xl transition-all duration-300 transform translate-y-10 opacity-0 flex items-center justify-center text-center uppercase tracking-widest`;
         el.setAttribute('role', 'status');
         el.innerText = msg;
@@ -279,7 +279,7 @@ const PRICING = [
     { plan: 'PRO', color: 'text-white', btn: 'bg-fluxCyan text-black', border: '',
       features: '20 produk · Kupon · Logo sendiri',
       options: [{ id: 'PRO-1M', label: 'Bulanan', price: 29, per: '/bulan' }] },
-    { plan: 'PREMIUM', color: 'text-fluxPurple', btn: 'bg-fluxPurple text-white', border: 'border border-fluxPurple/40',
+    { plan: 'PREMIUM', color: 'text-fluxPurple', btn: 'bg-fluxPurple text-snow', border: 'border border-fluxPurple/40',
       features: '50 produk · CRM · Buku 555 · Cetak Bluetooth',
       options: [{ id: 'PREMIUM-1M', label: 'Bulanan', price: 59, per: '/bulan' }] },
     { plan: 'LEGEND', color: 'text-lime', btn: 'bg-lime text-black', border: 'border border-lime/40',
@@ -541,7 +541,7 @@ function renderLHDNExpenses() {
     container.innerHTML = expenses.map((e) => `
         <div class="bg-darkCard p-3 rounded-xl border border-darkBorder mb-2 flex justify-between items-center">
             <div class="flex gap-3 items-center min-w-0">
-                ${e.img ? `<img src="${escapeHTML(safeImg(e.img))}" alt="" class="w-10 h-10 rounded-lg object-cover border border-darkBorder">` : `<div class="w-10 h-10 bg-[#2A2A2A] flex items-center justify-center text-[8px] opacity-50 rounded-lg">Tiada</div>`}
+                ${e.img ? `<img src="${escapeHTML(safeImg(e.img))}" alt="" class="w-10 h-10 rounded-lg object-cover border border-darkBorder">` : `<div class="w-10 h-10 bg-white/10 flex items-center justify-center text-[8px] opacity-50 rounded-lg">Tiada</div>`}
                 <div class="min-w-0"><div class="font-bold text-xs text-white truncate">${escapeHTML(e.desc)}</div>
                 <div class="text-[9px] opacity-60 text-gray-400 font-mono">${escapeHTML(e.category)} · ${escapeHTML(formatDateTime(e.createdAt || e.date))}</div></div>
             </div>
@@ -569,7 +569,7 @@ function renderCRM() {
         <div class="bg-darkCard border border-darkBorder p-3 rounded-xl flex justify-between items-center mb-2 ${jailed ? 'opacity-50' : ''}">
             <div class="min-w-0"><div class="font-bold text-xs text-white truncate">${escapeHTML(c.name)}</div><div class="text-[10px] text-primary font-mono">${escapeHTML(c.phone)}</div></div>
             <div class="flex items-center gap-2 shrink-0">
-                <button onclick="editCustomer(${c.id})" class="text-[10px] bg-[#2A2A2A] text-white px-2 py-1 rounded">Edit</button>
+                <button onclick="editCustomer(${c.id})" class="text-[10px] bg-white/10 text-white px-2 py-1 rounded">Edit</button>
                 ${currentPlanConfig.enableWABlast ? `<button onclick="toggleJail('${escapeHTML(c.phone)}')" class="text-[8px] ${jailed ? 'text-lime' : 'text-orange'} uppercase tracking-widest font-bold">${jailed ? 'Aktif' : 'Stop'}</button>` : ''}
                 <button onclick="deleteCustomer(${c.id})" class="text-[8px] text-gray-500 uppercase">Padam</button>
             </div>
@@ -594,8 +594,8 @@ function renderBuku555() {
             <div class="text-right shrink-0">
                 <div class="font-bold text-sm text-white mb-1 font-mono">RM ${money(d.amount)}</div>
                 <div class="flex gap-1 justify-end">
-                    <button onclick="remindDebt(${d.id})" class="text-[8px] bg-[#2A2A2A] text-white px-2 py-1 rounded font-bold">WA</button>
-                    <button onclick="payBuku555(${d.id})" class="text-[8px] bg-orange text-white px-2 py-1 rounded font-bold uppercase tracking-widest">Bayar</button>
+                    <button onclick="remindDebt(${d.id})" class="text-[8px] bg-white/10 text-white px-2 py-1 rounded font-bold">WA</button>
+                    <button onclick="payBuku555(${d.id})" class="text-[8px] bg-orange text-snow px-2 py-1 rounded font-bold uppercase tracking-widest">Bayar</button>
                 </div>
             </div>
         </div>`).join('');
@@ -617,7 +617,7 @@ function renderKuponManager() {
             <div class="text-right flex flex-col items-end gap-1">
                 <div class="text-[10px] font-bold text-gray-400 font-mono">${k.qty} baki · ${k.used || 0} guna</div>
                 <div class="flex gap-2">
-                    <button onclick="editKupon(${k.id})" class="text-[8px] bg-[#2A2A2A] text-white px-2 rounded">Edit</button>
+                    <button onclick="editKupon(${k.id})" class="text-[8px] bg-white/10 text-white px-2 rounded">Edit</button>
                     <button onclick="deleteKupon(${k.id})" class="text-[8px] text-orange uppercase tracking-widest">Padam</button>
                 </div>
             </div>
@@ -999,7 +999,7 @@ window.startWABlast = function () {
     const queue = WABlastModule.generateBlastLinks(msg);
     if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif untuk dihantar.');
     $('blast-status-display').innerHTML = queue.map((q, i) =>
-        `<a href="${escapeHTML(q.link)}" target="_blank" rel="noopener" onclick="this.classList.add('opacity-30')" class="block bg-indigo p-2 rounded-lg text-[10px] mt-1 text-white text-center">HANTAR ${i + 1}: ${escapeHTML(q.name)}</a>`
+        `<a href="${escapeHTML(q.link)}" target="_blank" rel="noopener" onclick="this.classList.add('opacity-30')" class="block bg-indigo p-2 rounded-lg text-[10px] mt-1 text-snow text-center">HANTAR ${i + 1}: ${escapeHTML(q.name)}</a>`
     ).join('');
     KetickModal.toast(`${queue.length} pautan dijana`);
 };

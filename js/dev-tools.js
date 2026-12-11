@@ -19,7 +19,7 @@ export function initDevTools(currentPlanConfig) {
 
     const devDiv = document.createElement('div');
     devDiv.id = 'dev-panel';
-    devDiv.className = 'fixed bottom-4 right-4 z-[999] bg-red-950/90 text-white p-3 rounded-2xl shadow-2xl border border-red-500/50 backdrop-blur-md text-[10px] font-mono w-44';
+    devDiv.className = 'fixed bottom-4 right-4 z-[999] bg-red-950/90 text-snow p-3 rounded-2xl shadow-2xl border border-red-500/50 backdrop-blur-md text-[10px] font-mono w-44';
     devDiv.innerHTML = `
         <div class="font-bold mb-2 text-red-400 flex justify-between uppercase tracking-tighter">
             <span>🛠️ Dev Panel</span>

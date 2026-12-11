@@ -77,10 +77,10 @@ export const POSModule = {
             const out = left <= 0;
             return `
             <button onclick="window.addToCart(${p.id})"
-                class="pos-item-btn relative flex flex-col items-center justify-center bg-darkCard border ${out ? 'border-red-500/30 opacity-50' : 'border-[#2A2A2A] hover:border-primary'} p-2 rounded-xl transition shadow-sm active:scale-95"
+                class="pos-item-btn relative flex flex-col items-center justify-center bg-darkCard border ${out ? 'border-red-500/30 opacity-50' : 'border-darkBorder hover:border-primary'} p-2 rounded-xl transition shadow-sm active:scale-95"
                 ${out ? 'disabled' : ''}>
                 ${inCart ? `<span class="absolute top-1 right-1 bg-fluxCyan text-black text-[8px] font-bold rounded-full w-4 h-4 flex items-center justify-center">${inCart}</span>` : ''}
-                <img src="${escapeHTML(safeImg(p.img))}" alt="" loading="lazy" class="w-10 h-10 rounded object-cover mb-2 border border-[#2A2A2A]">
+                <img src="${escapeHTML(safeImg(p.img))}" alt="" loading="lazy" class="w-10 h-10 rounded object-cover mb-2 border border-darkBorder">
                 <div class="text-[9px] font-bold text-white truncate w-full text-center">${escapeHTML(p.name)}</div>
                 <div class="text-[10px] font-mono ${out ? 'text-red-500' : 'text-lime'} mt-1">RM ${money(p.price)}</div>
                 <div class="text-[8px] ${out ? 'text-red-500 font-bold' : 'text-gray-500'} mt-1">${p.qty <= 0 ? 'HABIS STOK' : left + ' unit'}</div>
@@ -94,13 +94,13 @@ export const POSModule = {
         if (!container || !totalContainer) return;
 
         if (this.cart.length === 0) {
-            container.innerHTML = `<div class="text-center text-[10px] text-gray-500 py-4 uppercase tracking-widest border-2 border-dashed border-[#2A2A2A] rounded-xl">Troli Kosong</div>`;
+            container.innerHTML = `<div class="text-center text-[10px] text-gray-500 py-4 uppercase tracking-widest border-2 border-dashed border-darkBorder rounded-xl">Troli Kosong</div>`;
             totalContainer.innerHTML = `<span class="text-xs uppercase tracking-widest opacity-70 font-bold">Total:</span><span class="text-2xl font-bold font-mono text-lime">RM 0.00</span>`;
             return;
         }
 
         container.innerHTML = this.cart.map((item, index) => `
-            <div class="flex justify-between items-center bg-[#111] p-2 rounded-lg border border-[#2A2A2A] mb-1 shadow-sm">
+            <div class="flex justify-between items-center bg-darkCard p-2 rounded-lg border border-darkBorder mb-1 shadow-sm">
                 <div class="flex-1 min-w-0">
                     <div class="text-xs text-white font-bold truncate">${escapeHTML(item.name)}</div>
                     <div class="text-[9px] text-lime font-mono">${item.qty} x RM ${money(item.price)} = RM ${money(item.price * item.qty)}</div>

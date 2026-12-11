@@ -64,8 +64,8 @@ export const HistoryModule = {
             const months = HistoryModule.getMonthlySummary().slice(0, 6);
             if (months.length) {
                 html += `<div class="grid grid-cols-2 gap-2 mb-6">` + months.map((m) => `
-                    <div class="bg-purple-900/20 border border-purple-500/30 p-3 rounded-2xl text-center">
-                        <p class="text-[8px] opacity-60 uppercase font-bold text-purple-300">${m.label}</p>
+                    <div class="glass-panel p-3 rounded-2xl text-center">
+                        <p class="text-[8px] opacity-60 uppercase font-bold text-indigo">${m.label}</p>
                         <p class="text-xs font-bold text-white">RM ${money(m.totalSales)}</p>
                         <p class="text-[7px] opacity-40 text-gray-400">${m.count} Jualan</p>
                     </div>`).join('') + `</div>`;
@@ -78,13 +78,13 @@ export const HistoryModule = {
             const itemCount = (h.items || []).reduce((s, i) => s + (i.qty || 1), 0);
             const type = h.type || 'RECEIPT';
             return `
-            <div class="bg-white/5 border border-white/10 p-4 rounded-3xl mb-3">
+            <div class="glass-panel p-4 rounded-3xl mb-3">
                 <div class="flex justify-between items-center border-b border-white/10 pb-3 mb-2">
                     <div>
                         <span class="text-xs font-bold text-white">#${escapeHTML(h.billNo)}</span>
                         <span class="text-[8px] bg-white/10 ${typeColor[type] || 'text-white'} px-2 py-0.5 rounded-full ml-2 font-bold">${escapeHTML(type)}</span>
                     </div>
-                    <span class="text-sm font-bold text-purple-400 font-mono">RM ${money(h.total)}</span>
+                    <span class="text-sm font-bold text-indigo font-mono">RM ${money(h.total)}</span>
                 </div>
                 <div class="flex justify-between items-center text-[10px]">
                     <div class="opacity-70 text-white min-w-0">
@@ -93,7 +93,7 @@ export const HistoryModule = {
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
                         <button onclick="window.reprintBill('${escapeHTML(h.billNo)}')" class="bg-white/10 text-white px-2 py-1 rounded-lg text-[8px] font-bold">PDF</button>
-                        <button onclick="window.generateEInvoiceJSON('${escapeHTML(h.billNo)}')" class="bg-emerald-900/30 text-emerald-400 border border-emerald-500/50 px-2 py-1 rounded-lg text-[8px] font-bold">e-Invois</button>
+                        <button onclick="window.generateEInvoiceJSON('${escapeHTML(h.billNo)}')" class="bg-emerald-500/10 text-emerald-700 border border-emerald-500/50 px-2 py-1 rounded-lg text-[8px] font-bold">e-Invois</button>
                     </div>
                 </div>
             </div>`;
