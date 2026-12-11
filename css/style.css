@@ -131,3 +131,13 @@ html .text-\[10px\] { font-size: 12px; }
 
 /* Sandaran jika Tailwind CDN gagal dimuat (offline kali pertama) — overlay tak menutup app */
 .hidden { display: none !important; }
+
+/* Input ditolak (cth: nama berbeza dari CRM) */
+.input-error { border-color: #EF4444 !important; color: #DC2626 !important; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25) !important; }
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20%, 60% { transform: translateX(-6px); }
+    40%, 80% { transform: translateX(6px); }
+}
+.shake { animation: shake 0.4s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }

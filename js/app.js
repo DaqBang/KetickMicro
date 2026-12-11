@@ -23,7 +23,7 @@ import { PrinterModule } from '../modules/printer.js';
 import { LHDNModule, EXPENSE_CATEGORIES } from '../modules/lhdn.js';
 import { PlanManager } from '../modules/plan-manager.js';
 import { DocumentsModule } from '../modules/documents.js';
-import { escapeHTML, money, toNum, round2, formatDateTime, safeImg, isValidMyPhone, PLACEHOLDER_IMG } from '../modules/utils.js';
+import { escapeHTML, money, toNum, round2, formatDateTime, safeImg, isValidMyPhone, formatMyPhone, PLACEHOLDER_IMG } from '../modules/utils.js';
 
 const PLANS = { BASIC: BasicPlan, PRO: ProPlan, PREMIUM: Premium, LEGEND: LegendPlan };
 let currentPlanConfig = BasicPlan;
@@ -737,6 +737,7 @@ window.editCustomer = async function (id) {
 };
 
 window.deleteCustomer = async function (id) {
+    if (!currentPlanConfig.enableCRM) return KetickModal.alert('Modul CRM dikunci.');
     if (!(await KetickModal.confirm('Padam pelanggan ini?'))) return;
     CRMModule.deleteCustomer(id);
     KetickModal.toast('Pelanggan dipadam', 'error');
@@ -760,12 +761,18 @@ window.addManualCustomer = function () {
     refreshAllUI();
 };
 
+function showImportResult({ added = 0, existing = 0, failed = 0 }) {
+    const extra = [existing && `${existing} sedia ada`, failed && `${failed} gagal (nama/no. tidak sah)`].filter(Boolean).join(', ');
+    if (failed) KetickModal.alert(`${added} pelanggan baru diimport.\n${extra}.`);
+    else KetickModal.toast(`${added} pelanggan baru diimport${extra ? ` · ${extra}` : ''}`);
+}
+
 window.importPhoneContacts = async function () {
     if (!currentPlanConfig.enableCRM) return KetickModal.alert('Fungsi Import dikunci.');
     const result = await CRMModule.importFromContacts();
     if (!result.success) return KetickModal.alert(result.msg);
     AudioEngine.playSuccess();
-    KetickModal.toast(`Berjaya import ${result.count} pelanggan!`);
+    showImportResult(result);
     refreshAllUI();
 };
 
@@ -776,7 +783,7 @@ window.importExcelContacts = async function (input) {
     if (!currentPlanConfig.enableCRM) return KetickModal.alert('Fungsi Import dikunci.');
     const result = await CRMModule.importFromExcel(file);
     if (!result.success) return KetickModal.alert(result.msg);
-    KetickModal.toast(`Berjaya import ${result.count} pelanggan!`);
+    showImportResult(result);
     refreshAllUI();
 };
 
@@ -788,7 +795,7 @@ let phoneTimer = null;
 
 const CUST_STATUS = {
     found: ['✓ Dalam CRM', 'text-lime border-lime/40 bg-lime/10'],
-    changed: ['Nama berbeza dari CRM', 'text-fluxCyan border-fluxCyan/40 bg-fluxCyan/10'],
+    changed: ['Nama berbeza dari CRM', 'text-orange border-orange/40 bg-orange/10'],
     new: ['Pelanggan baru', 'text-orange border-orange/40 bg-orange/10']
 };
 
@@ -797,6 +804,7 @@ function setPosCustomerStatus(state) {
     const btn = $('pos-save-crm');
     if (!badge || !btn) return;
     if (!CUST_STATUS[state]) {
+        $('pos-name')?.classList.remove('input-error');
         badge.classList.add('hidden');
         btn.classList.add('hidden');
         return;
@@ -804,8 +812,27 @@ function setPosCustomerStatus(state) {
     const [text, cls] = CUST_STATUS[state];
     badge.className = `text-[8px] font-bold px-2 py-0.5 rounded-full border ${cls}`;
     badge.innerText = text;
-    btn.innerText = state === 'changed' ? '💾 Kemaskini Nama di CRM' : '💾 Simpan ke CRM';
-    btn.classList.toggle('hidden', state === 'found');
+    btn.innerText = '💾 Simpan ke CRM';
+    btn.classList.toggle('hidden', state !== 'new');
+    $('pos-name')?.classList.toggle('input-error', state === 'changed');
+}
+
+// Tolak nama yang berbeza dari CRM: medan nama merah + bergetar
+function rejectPosName(crmName) {
+    const el = $('pos-name');
+    el.classList.add('input-error');
+    el.classList.remove('shake');
+    void el.offsetWidth; // ulang animasi
+    el.classList.add('shake');
+    el.focus();
+    AudioEngine.playError();
+    KetickModal.toast(`Nama tak sama dengan CRM: "${crmName}". Guna nama CRM atau tukar di tab CRM.`, 'error');
+}
+
+// Pakej tanpa CRM: data tetap disimpan, tapi hanya boleh dilihat selepas naik taraf
+function upgradeNoteCRM() {
+    if (currentPlanConfig.enableCRM) return;
+    KetickModal.toast('Pelanggan disimpan. Naik taraf ke PREMIUM untuk lihat & guna data CRM.');
 }
 
 // Semak input semasa dengan CRM. fillName = isi nama bila pelanggan dijumpai.
@@ -860,11 +887,12 @@ window.searchCustomer = function () {
 };
 
 window.saveCustomerToCRM = function () {
-    if (!currentPlanConfig.enableCRM) {
-        return KetickModal.alert(`Pakej ${currentPlanConfig.planName} tidak menyokong CRM. Naik taraf untuk simpan pelanggan.`);
-    }
-    const res = CRMModule.saveCustomer($('pos-name').value, $('pos-phone').value);
+    // Nama berbeza untuk no. telefon yang sama ditolak (tukar nama melalui Edit di tab CRM)
+    const existing = CRMModule.findByPhone($('pos-phone').value);
+    if (existing && existing.name !== $('pos-name').value.trim()) return rejectPosName(existing.name);
+    const res = CRMModule.saveCustomer($('pos-name').value, $('pos-phone').value, { updateName: false });
     if (!res.success) return KetickModal.alert(res.msg);
+    if (res.isNew) upgradeNoteCRM();
     posAutoName = res.customer.name;
     checkPosCustomer(false);
     renderCRM();
@@ -919,10 +947,18 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
     if (!POSModule.cart.length) return KetickModal.alert('Troli kosong!');
 
     const phone = $('pos-phone').value.trim();
-    const name = $('pos-name').value.trim();
+    let name = $('pos-name').value.trim();
     const payMethod = $('pos-payment-method').value;
 
-    if (!phone || !name) return KetickModal.alert('Sila isi Nama & No Telefon.');
+    // Maklumat pelanggan TIDAK wajib (Walk-in). Hanya Hutang perlukan nama & telefon
+    // (untuk rekod Buku 555 dan peringatan WA).
+    if (payMethod === 'HUTANG' && (!phone || !name)) {
+        return KetickModal.alert('Hutang perlukan Nama & No Telefon pelanggan.');
+    }
+    if (phone && !isValidMyPhone(phone)) return KetickModal.alert('No. telefon tidak sah. Contoh: 0123456789');
+    const crmMatch = phone ? CRMModule.findByPhone(phone) : null;
+    if (crmMatch && name && crmMatch.name !== name) return rejectPosName(crmMatch.name);
+    if (crmMatch && !name) name = crmMatch.name; // no. dikenali, nama kosong -> guna nama CRM
     if (payMethod === 'HUTANG' && !currentPlanConfig.enableBuku555) {
         return KetickModal.alert('Pakej anda tidak menyokong HUTANG (Buku 555). Sila guna Tunai/Transfer.');
     }
@@ -940,8 +976,18 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
 
     isProcessing = true;
     try {
-        const crmResult = CRMModule.saveCustomer(name, phone);
-        if (!crmResult.success) return KetickModal.alert(crmResult.msg);
+        // Pelanggan untuk bil (null = Walk-in). Jika ada nama + telefon, simpan ke CRM untuk
+        // SEMUA pakej; pakej tanpa CRM dapat nota naik taraf. Nama CRM tidak pernah ditimpa.
+        let customer = null;
+        if (name || phone) {
+            customer = { id: null, name, phone: phone ? formatMyPhone(phone) : '' };
+            if (name && phone) {
+                const crmResult = CRMModule.saveCustomer(name, phone, { updateName: false });
+                if (!crmResult.success) return KetickModal.alert(crmResult.msg);
+                customer.id = crmResult.customer.id;
+                if (crmResult.isNew) upgradeNoteCRM();
+            }
+        }
 
         const subtotal = POSModule.getSubtotal();
         let discount = 0;
@@ -966,7 +1012,7 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
             discount,
             kupon: POSModule.appliedKupon,
             total,
-            customer: { id: crmResult.customer.id, name: crmResult.customer.name, phone: crmResult.customer.phone },
+            customer,
             paymentMethod: payMethod,
             type
         };
@@ -976,7 +1022,7 @@ window.processTransaction = async function (type, printMethod = 'PDF') {
         if (type === 'RECEIPT') {
             InventoryModule.decrementStock(trx.items);
             if (trx.kupon) KuponModule.decrementKupon(trx.kupon);
-            if (payMethod === 'HUTANG') Buku555Module.addDebt(crmResult.customer, total, trx.billNo);
+            if (payMethod === 'HUTANG') Buku555Module.addDebt(customer, total, trx.billNo);
         }
         POSModule.incrementBillNo();
 
@@ -1163,12 +1209,17 @@ window.startTurboBlast = async function () {
     if (!queue.length) return KetickModal.alert('Tiada pelanggan aktif.');
     if (!(await KetickModal.confirm(`Mula Turbo Blast untuk ${queue.length} orang (selang ${delay}s)? Pastikan extension aktif & popup dibenarkan.\nTekan TURBO sekali lagi untuk henti.`))) return;
 
+    // Browser hanya benarkan window.open semasa klik pengguna. Jadi tab dibuka SEKALI
+    // di sini, dan mesej seterusnya hanya tukar alamat tab yang sama (tak disekat popup).
+    const w = window.open(queue[0].link, 'ketick_wa');
+    if (!w) return KetickModal.alert('Popup disekat browser. Benarkan popup untuk laman ini.');
+
     turboRunning = true;
     const status = $('blast-status-display');
     for (let i = 0; i < queue.length && turboRunning; i++) {
+        if (w.closed) { turboRunning = false; break; }
         status.innerText = `Menghantar ${i + 1}/${queue.length}: ${queue[i].name}`;
-        const w = window.open(queue[i].link, 'ketick_wa');
-        if (!w) { turboRunning = false; return KetickModal.alert('Popup disekat browser. Benarkan popup untuk laman ini.'); }
+        if (i > 0) w.location.href = queue[i].link;
         if (i < queue.length - 1) await new Promise((r) => setTimeout(r, delay * 1000));
     }
     status.innerText = turboRunning ? `Selesai: ${queue.length} mesej` : 'Dihentikan';
